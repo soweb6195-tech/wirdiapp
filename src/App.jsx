@@ -1,797 +1,960 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
+import { SOURATES, VERSETS, nomSourate } from "./quran.js";
+import {
+  aujourdhui, addDays, jourSemaine, lundiDe, fromIso, iso, dateLongue, dateCourte,
+  JOURS, JOURS_COURTS, MOIS, REGLAGES_VIDES, journee, statut, libelleAppr, sousAppr,
+  sousHizb, sourateTerminee, qadimDuJour, apprDuJour, apprProgramme, positionAu, hizbsDe,
+  series, regularite, etapes,
+} from "./plan.js";
 
-// ─── Constants ────────────────────────────────────────────────────────────────
-const DAYS = ["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
-const DAYS_SHORT = ["Lun","Mar","Mer","Jeu","Ven","Sam","Dim"];
-
-const HIZBS = Array.from({ length: 60 }, (_, i) => ({
-  id: `h${i + 1}`, label: `Hizb ${i + 1}`, juz: Math.ceil((i + 1) / 2),
-}));
-
-const SOURATES = [
-  { id:"s1",label:"Al-Fatiha (1)",pages:"1"},{ id:"s2",label:"Al-Baqara (2)",pages:"2–49"},
-  { id:"s3",label:"Al-Imran (3)",pages:"50–76"},{ id:"s4",label:"An-Nisa (4)",pages:"77–106"},
-  { id:"s5",label:"Al-Ma'ida (5)",pages:"106–127"},{ id:"s6",label:"Al-An'am (6)",pages:"128–150"},
-  { id:"s7",label:"Al-A'raf (7)",pages:"151–176"},{ id:"s8",label:"Al-Anfal (8)",pages:"177–186"},
-  { id:"s9",label:"At-Tawbah (9)",pages:"187–207"},{ id:"s10",label:"Yunus (10)",pages:"208–221"},
-  { id:"s11",label:"Hud (11)",pages:"221–235"},{ id:"s12",label:"Yusuf (12)",pages:"235–248"},
-  { id:"s13",label:"Ar-Ra'd (13)",pages:"249–255"},{ id:"s14",label:"Ibrahim (14)",pages:"255–261"},
-  { id:"s15",label:"Al-Hijr (15)",pages:"262–267"},{ id:"s16",label:"An-Nahl (16)",pages:"267–281"},
-  { id:"s17",label:"Al-Isra (17)",pages:"282–293"},{ id:"s18",label:"Al-Kahf (18)",pages:"293–304"},
-  { id:"s19",label:"Maryam (19)",pages:"305–312"},{ id:"s20",label:"Ta-Ha (20)",pages:"312–321"},
-  { id:"s21",label:"Al-Anbiya (21)",pages:"322–331"},{ id:"s22",label:"Al-Hajj (22)",pages:"332–341"},
-  { id:"s23",label:"Al-Mu'minun (23)",pages:"342–349"},{ id:"s24",label:"An-Nur (24)",pages:"350–359"},
-  { id:"s25",label:"Al-Furqan (25)",pages:"359–366"},{ id:"s26",label:"Ash-Shu'ara (26)",pages:"367–376"},
-  { id:"s27",label:"An-Naml (27)",pages:"377–385"},{ id:"s28",label:"Al-Qasas (28)",pages:"385–396"},
-  { id:"s29",label:"Al-Ankabut (29)",pages:"396–404"},{ id:"s30",label:"Ar-Rum (30)",pages:"404–411"},
-  { id:"s31",label:"Luqman (31)",pages:"411–414"},{ id:"s32",label:"As-Sajdah (32)",pages:"415–417"},
-  { id:"s33",label:"Al-Ahzab (33)",pages:"418–427"},{ id:"s34",label:"Saba (34)",pages:"428–434"},
-  { id:"s35",label:"Fatir (35)",pages:"434–440"},{ id:"s36",label:"Ya-Sin (36)",pages:"440–445"},
-  { id:"s37",label:"As-Saffat (37)",pages:"446–452"},{ id:"s38",label:"Sad (38)",pages:"453–458"},
-  { id:"s39",label:"Az-Zumar (39)",pages:"458–467"},{ id:"s40",label:"Ghafir (40)",pages:"467–476"},
-  { id:"s41",label:"Fussilat (41)",pages:"477–482"},{ id:"s42",label:"Ash-Shura (42)",pages:"483–489"},
-  { id:"s43",label:"Az-Zukhruf (43)",pages:"489–495"},{ id:"s44",label:"Ad-Dukhan (44)",pages:"496–498"},
-  { id:"s45",label:"Al-Jathiyah (45)",pages:"499–502"},{ id:"s46",label:"Al-Ahqaf (46)",pages:"502–506"},
-  { id:"s47",label:"Muhammad (47)",pages:"507–510"},{ id:"s48",label:"Al-Fath (48)",pages:"511–515"},
-  { id:"s49",label:"Al-Hujurat (49)",pages:"515–517"},{ id:"s50",label:"Qaf (50)",pages:"518–520"},
-  { id:"s51",label:"Adh-Dhariyat (51)",pages:"520–523"},{ id:"s52",label:"At-Tur (52)",pages:"523–525"},
-  { id:"s53",label:"An-Najm (53)",pages:"526–528"},{ id:"s54",label:"Al-Qamar (54)",pages:"528–531"},
-  { id:"s55",label:"Ar-Rahman (55)",pages:"531–534"},{ id:"s56",label:"Al-Waqi'ah (56)",pages:"534–537"},
-  { id:"s57",label:"Al-Hadid (57)",pages:"537–541"},{ id:"s58",label:"Al-Mujadila (58)",pages:"542–545"},
-  { id:"s59",label:"Al-Hashr (59)",pages:"545–548"},{ id:"s60",label:"Al-Mumtahanah (60)",pages:"549–551"},
-  { id:"s61",label:"As-Saf (61)",pages:"551–552"},{ id:"s62",label:"Al-Jumu'ah (62)",pages:"553–554"},
-  { id:"s63",label:"Al-Munafiqun (63)",pages:"554–555"},{ id:"s64",label:"At-Taghabun (64)",pages:"556–557"},
-  { id:"s65",label:"At-Talaq (65)",pages:"558–559"},{ id:"s66",label:"At-Tahrim (66)",pages:"560–561"},
-  { id:"s67",label:"Al-Mulk (67)",pages:"562–564"},{ id:"s68",label:"Al-Qalam (68)",pages:"564–566"},
-  { id:"s69",label:"Al-Haqqah (69)",pages:"566–568"},{ id:"s70",label:"Al-Ma'arij (70)",pages:"568–570"},
-  { id:"s71",label:"Nuh (71)",pages:"570–571"},{ id:"s72",label:"Al-Jinn (72)",pages:"572–573"},
-  { id:"s73",label:"Al-Muzzammil (73)",pages:"574–575"},{ id:"s74",label:"Al-Muddaththir (74)",pages:"575–577"},
-  { id:"s75",label:"Al-Qiyamah (75)",pages:"577–578"},{ id:"s76",label:"Al-Insan (76)",pages:"578–580"},
-  { id:"s77",label:"Al-Mursalat (77)",pages:"580–581"},{ id:"s78",label:"An-Naba (78)",pages:"582–583"},
-  { id:"s79",label:"An-Nazi'at (79)",pages:"583–584"},{ id:"s80",label:"Abasa (80)",pages:"585"},
-  { id:"s81",label:"At-Takwir (81)",pages:"586"},{ id:"s82",label:"Al-Infitar (82)",pages:"587"},
-  { id:"s83",label:"Al-Mutaffifin (83)",pages:"587–589"},{ id:"s84",label:"Al-Inshiqaq (84)",pages:"589"},
-  { id:"s85",label:"Al-Buruj (85)",pages:"590"},{ id:"s86",label:"At-Tariq (86)",pages:"591"},
-  { id:"s87",label:"Al-A'la (87)",pages:"591–592"},{ id:"s88",label:"Al-Ghashiyah (88)",pages:"592"},
-  { id:"s89",label:"Al-Fajr (89)",pages:"593–594"},{ id:"s90",label:"Al-Balad (90)",pages:"594"},
-  { id:"s91",label:"Ash-Shams (91)",pages:"595"},{ id:"s92",label:"Al-Layl (92)",pages:"595–596"},
-  { id:"s93",label:"Ad-Duha (93)",pages:"596"},{ id:"s94",label:"Ash-Sharh (94)",pages:"596"},
-  { id:"s95",label:"At-Tin (95)",pages:"597"},{ id:"s96",label:"Al-Alaq (96)",pages:"597–598"},
-  { id:"s97",label:"Al-Qadr (97)",pages:"598"},{ id:"s98",label:"Al-Bayyinah (98)",pages:"598–599"},
-  { id:"s99",label:"Az-Zalzalah (99)",pages:"599"},{ id:"s100",label:"Al-Adiyat (100)",pages:"599–600"},
-  { id:"s101",label:"Al-Qari'ah (101)",pages:"600"},{ id:"s102",label:"At-Takathur (102)",pages:"600"},
-  { id:"s103",label:"Al-Asr (103)",pages:"601"},{ id:"s104",label:"Al-Humazah (104)",pages:"601"},
-  { id:"s105",label:"Al-Fil (105)",pages:"601"},{ id:"s106",label:"Quraysh (106)",pages:"602"},
-  { id:"s107",label:"Al-Ma'un (107)",pages:"602"},{ id:"s108",label:"Al-Kawthar (108)",pages:"602"},
-  { id:"s109",label:"Al-Kafirun (109)",pages:"603"},{ id:"s110",label:"An-Nasr (110)",pages:"603"},
-  { id:"s111",label:"Al-Masad (111)",pages:"603"},{ id:"s112",label:"Al-Ikhlas (112)",pages:"604"},
-  { id:"s113",label:"Al-Falaq (113)",pages:"604"},{ id:"s114",label:"An-Nas (114)",pages:"604"},
-];
-
-// ─── Storage ──────────────────────────────────────────────────────────────────
-function load() {
-  try { return JSON.parse(localStorage.getItem("wirdi-v5") || "{}"); } catch { return {}; }
+// ─── Stockage ─────────────────────────────────────────────────────────────────
+// v6 : nouveau programme (Apprentissage, Jadid, Qadim). L'ancien suivi (v5)
+// n'est jamais effacé : il reste lisible dans l'Historique.
+const CLE = "wirdi-v6";
+function charger() {
+  let d = {};
+  try { d = JSON.parse(localStorage.getItem(CLE) || "{}"); } catch { d = {}; }
+  let ancien = {};
+  try { ancien = JSON.parse(localStorage.getItem("wirdi-v5") || "{}"); } catch { ancien = {}; }
+  return {
+    reglages: d.reglages || REGLAGES_VIDES,
+    ajustements: d.ajustements || {},
+    faits: d.faits || {},
+    notifEnabled: d.notifEnabled ?? ancien.notifEnabled ?? false,
+    notifTime: d.notifTime || ancien.notifTime || "08:00",
+  };
 }
-function save(d) { localStorage.setItem("wirdi-v5", JSON.stringify(d)); }
-
-function getWeekKey() {
-  const now = new Date();
-  const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
-  const day = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - day);
-  const y = d.getUTCFullYear();
-  const wk = Math.ceil((((d - new Date(Date.UTC(y,0,1)))/86400000)+1)/7);
-  return `${y}-W${String(wk).padStart(2,"0")}`;
-}
-function todayIdx() { return (new Date().getDay()+6)%7; }
-
-function weekLabel(key) {
-  // "2025-W03" → "13 jan – 19 jan 2025"
-  const [y, w] = key.split("-W").map(Number);
-  const jan4 = new Date(Date.UTC(y, 0, 4));
-  const monday = new Date(jan4);
-  monday.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay()||7)-1) + (w-1)*7);
-  const sunday = new Date(monday); sunday.setUTCDate(monday.getUTCDate()+6);
-  const fmt = d => d.toLocaleDateString("fr-FR",{day:"numeric",month:"short",timeZone:"UTC"});
-  return `${fmt(monday)} – ${fmt(sunday)} ${y}`;
-}
-
-// An item is "done" if itemDone[dayIdx] contains its id
-function isWeekComplete(weekData) {
-  const sch = weekData?.schedule || {};
-  const itemDone = weekData?.itemDone || {};
-  const allItems = Object.entries(sch).flatMap(([day, items]) => (items||[]).map(it => [day, it.id]));
-  if (allItems.length === 0) return false;
-  return allItems.every(([day, id]) => (itemDone[day]||[]).includes(id));
-}
-
-function dayProgress(items, doneIds) {
-  const total = items.length;
-  const done = items.filter(it => doneIds.includes(it.id)).length;
-  return { total, done };
+function enregistrer(d) { try { localStorage.setItem(CLE, JSON.stringify(d)); } catch { /* stockage plein ou bloqué */ } }
+function ancienSuivi() {
+  try { return JSON.parse(localStorage.getItem("wirdi-v5") || "{}").weeks || {}; } catch { return {}; }
 }
 
 // ─── Logo ─────────────────────────────────────────────────────────────────────
 function WirdiLogo({ size = 36 }) {
-  const cx = size/2, cy = size/2, r = size*0.38, ri = size*0.18;
-  const pts = Array.from({length:8},(_,i)=>{
-    const o=(i*45-90)*Math.PI/180, inn=(i*45-67.5)*Math.PI/180;
-    return [cx+r*Math.cos(o),cy+r*Math.sin(o),cx+ri*Math.cos(inn),cy+ri*Math.sin(inn)];
+  const cx = size / 2, cy = size / 2, r = size * 0.38, ri = size * 0.18;
+  const pts = Array.from({ length: 8 }, (_, i) => {
+    const o = (i * 45 - 90) * Math.PI / 180, inn = (i * 45 - 67.5) * Math.PI / 180;
+    return [cx + r * Math.cos(o), cy + r * Math.sin(o), cx + ri * Math.cos(inn), cy + ri * Math.sin(inn)];
   });
-  const path = pts.map(([ox,oy,ix,iy],i)=>`${i===0?"M":"L"}${ox},${oy} L${ix},${iy}`).join(" ")+" Z";
+  const path = pts.map(([ox, oy, ix, iy], i) => `${i === 0 ? "M" : "L"}${ox},${oy} L${ix},${iy}`).join(" ") + " Z";
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} fill="none">
-      <circle cx={cx} cy={cy} r={size*0.46} fill="#3D7A5E" opacity="0.15"/>
-      <path d={path} fill="#3D7A5E"/>
-      <circle cx={cx} cy={cy} r={size*0.07} fill="#C8A96E"/>
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} fill="none" aria-hidden="true">
+      <circle cx={cx} cy={cy} r={size * 0.46} fill="#3D7A5E" opacity="0.15" />
+      <path d={path} fill="#3D7A5E" />
+      <circle cx={cx} cy={cy} r={size * 0.07} fill="#C8A96E" />
     </svg>
   );
 }
 
-// ─── Notification helper ───────────────────────────────────────────────────────
-async function requestNotifPermission() {
+// ─── Notifications ────────────────────────────────────────────────────────────
+async function demanderNotif() {
   if (!("Notification" in window)) return "unsupported";
-  if (Notification.permission === "granted") return "granted";
-  if (Notification.permission === "denied") return "denied";
-  const res = await Notification.requestPermission();
-  return res;
+  if (Notification.permission !== "default") return Notification.permission;
+  return Notification.requestPermission();
+}
+function notifTest() {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  new Notification("WirdiApp", { body: "N'oublie pas ta séance de révision aujourd'hui.", icon: "/icon-192.png" });
 }
 
-function scheduleTestNotif() {
-  if (Notification.permission !== "granted") return;
-  // Fire a demo notification immediately as browsers block delayed ones without SW
-  new Notification("WirdiApp 📖", {
-    body: "N'oublie pas ta séance de révision aujourd'hui !",
-    icon: "https://via.placeholder.com/64/3D7A5E/ffffff?text=W",
-  });
+// ─── Mise à jour automatique ──────────────────────────────────────────────────
+// Chaque build écrit /version.json. Quand l'app revient au premier plan, elle
+// compare ; si une nouvelle version est en ligne, elle se recharge (les données
+// restent dans le téléphone).
+const VERSION = typeof __WIRDI_VERSION__ !== "undefined" ? __WIRDI_VERSION__ : "dev";
+function useMiseAJour(flash) {
+  useEffect(() => {
+    if (VERSION === "dev") return;
+    let enCours = false;
+    const verifier = async () => {
+      if (enCours || document.visibilityState !== "visible") return;
+      enCours = true;
+      try {
+        const r = await fetch(`/version.json?t=${Date.now()}`, { cache: "no-store" });
+        if (r.ok) {
+          const { v } = await r.json();
+          if (v && v !== VERSION) {
+            flash("Nouvelle version, mise à jour…");
+            setTimeout(() => window.location.reload(), 900);
+          }
+        }
+      } catch { /* hors ligne : on réessaiera */ }
+      enCours = false;
+    };
+    verifier();
+    const t = setInterval(verifier, 30 * 60 * 1000);
+    document.addEventListener("visibilitychange", verifier);
+    window.addEventListener("focus", verifier);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", verifier); window.removeEventListener("focus", verifier); };
+  }, [flash]);
 }
 
 // ─── CSS ──────────────────────────────────────────────────────────────────────
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Amiri:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Amiri:wght@400;700&display=swap');
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
 body{background:#F0F8F4;color:#1A3028;font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased;}
-.app{min-height:100vh;max-width:430px;margin:0 auto;background:#F0F8F4;padding-bottom:36px;}
-
-/* Header */
-.hdr{background:linear-gradient(160deg,#1A3028 0%,#2D5243 100%);padding:36px 20px 24px;
-  display:flex;align-items:center;gap:14px;position:relative;overflow:hidden;}
-.hdr::before{content:'';position:absolute;inset:0;
-  background:radial-gradient(ellipse at 80% 50%,rgba(200,169,110,.13) 0%,transparent 60%);pointer-events:none;}
-.hdr-logo{flex-shrink:0;position:relative;z-index:1;}
-.hdr-text{position:relative;z-index:1;flex:1;}
-.hdr-brand{font-size:20px;font-weight:700;color:#fff;letter-spacing:-.01em;line-height:1;}
+button,select,input{font-family:inherit;color:inherit;}
+button{cursor:pointer;}
+.app{min-height:100vh;max-width:430px;margin:0 auto;background:#F0F8F4;padding-bottom:40px;}
+.hdr{background:linear-gradient(160deg,#1A3028 0%,#2D5243 100%);padding:calc(env(safe-area-inset-top) + 26px) 20px 20px;display:flex;align-items:center;gap:12px;}
+.hdr-brand{font-size:20px;font-weight:700;color:#fff;line-height:1;}
 .hdr-brand span{color:#C8A96E;}
-.hdr-sub{font-family:'Amiri',serif;font-size:14px;color:rgba(255,255,255,.5);margin-top:3px;direction:rtl;}
-.hdr-notif{position:relative;z-index:1;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);
-  border-radius:10px;padding:7px 10px;cursor:pointer;font-size:17px;transition:background .15s;flex-shrink:0;}
-.hdr-notif:hover{background:rgba(255,255,255,.18);}
-.hdr-notif.active{background:rgba(200,169,110,.25);border-color:rgba(200,169,110,.4);}
-
-/* Tabs */
-.tabs{display:flex;padding:0 20px;border-bottom:1.5px solid #D6EDE3;background:#F0F8F4;
-  position:sticky;top:0;z-index:20;}
-.tab{padding:13px 0;margin-right:24px;font-size:12px;font-weight:600;color:#8AB8A4;
-  background:none;border:none;border-bottom:2px solid transparent;cursor:pointer;
-  letter-spacing:.07em;text-transform:uppercase;transition:all .15s;}
+.hdr-sub{font-family:'Amiri',serif;font-size:15px;color:#B8DECA;margin-top:3px;}
+.hdr-notif{margin-left:auto;width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);color:#fff;display:flex;align-items:center;justify-content:center;}
+.hdr-notif.on{background:rgba(200,169,110,.25);border-color:rgba(200,169,110,.45);}
+.tabs{display:flex;gap:22px;padding:0 20px;border-bottom:1.5px solid #D6EDE3;background:#F0F8F4;position:sticky;top:0;z-index:20;}
+.tab{padding:14px 0 12px;font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#4F7A66;background:none;border:none;border-bottom:2px solid transparent;}
 .tab.on{color:#1A3028;border-bottom-color:#3D7A5E;}
-
-/* Week strip */
-.week-strip{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:20px 20px 0;}
-.day-pill{display:flex;flex-direction:column;align-items:center;gap:5px;}
-.dp-label{font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#8AB8A4;}
-.dp-btn{width:34px;height:34px;border-radius:50%;border:1.5px solid #C8DFD5;background:none;
-  cursor:pointer;font-size:10px;font-weight:700;color:#B8DECA;transition:all .15s;}
-.dp-btn.has-content{border-color:#3D7A5E;color:#3D7A5E;background:#EBF7F1;}
-.dp-btn.done{background:#3D7A5E;border-color:#3D7A5E;color:#fff;}
-.dp-btn.today-ring{box-shadow:0 0 0 2.5px #C8A96E;}
-.dp-btn.selected-ring{outline:2px solid #1A3028;outline-offset:2px;}
-
-/* Loop bar */
-.loop-wrap{padding:18px 20px 0;}
-.loop-header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:7px;}
-.loop-title{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#6AAF8B;}
-.loop-fraction{font-size:13px;font-weight:600;color:#1A3028;font-variant-numeric:tabular-nums;}
-.loop-track{height:5px;background:#D6EDE3;border-radius:3px;overflow:hidden;}
-.loop-fill{height:100%;border-radius:3px;background:linear-gradient(90deg,#3D7A5E,#6AAF8B);
-  transition:width .5s cubic-bezier(.4,0,.2,1);}
-
-/* Day card */
-.day-detail{margin:16px 20px 0;background:#fff;border:1.5px solid #D6EDE3;border-radius:16px;
-  overflow:hidden;box-shadow:0 2px 12px rgba(26,48,40,.06);}
-.dd-head{padding:16px 18px 14px;border-bottom:1px solid #EBF7F1;
-  display:flex;justify-content:space-between;align-items:center;}
-.dd-dayname{font-size:15px;font-weight:700;color:#1A3028;}
-.dd-done-btn{font-size:11px;font-weight:700;letter-spacing:.05em;padding:7px 15px;
-  border-radius:20px;border:none;cursor:pointer;transition:all .15s;}
-.dd-done-btn.mark{background:#3D7A5E;color:#fff;}
-.dd-done-btn.mark:hover{background:#2D5243;}
-.dd-done-btn.unmark{background:#EBF7F1;color:#3D7A5E;border:1.5px solid #B8DECA;}
-.assigned-list{padding:0 18px;}
-.assigned-item{display:flex;align-items:center;justify-content:space-between;
-  padding:11px 0;border-bottom:1px solid #F0F8F4;gap:8px;}
-.assigned-item:last-child{border-bottom:none;}
-.ai-label{font-size:13px;font-weight:600;color:#1A3028;}
-.ai-sub{font-size:11px;color:#8AB8A4;margin-top:2px;}
-.ai-badge{font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;letter-spacing:.04em;}
-.ai-badge.hizb{background:#EBF7F1;color:#3D7A5E;}
-.ai-badge.sourate{background:#FDF6EB;color:#C8A96E;}
-.ai-del{background:none;border:none;color:#C8DFD5;cursor:pointer;font-size:18px;
-  padding:2px 6px;line-height:1;transition:color .15s;border-radius:6px;}
-.ai-del:hover{color:#E07070;}
-.add-row{padding:14px 18px;border-top:1.5px solid #EBF7F1;display:flex;gap:8px;
-  align-items:center;background:#FAFFFE;}
-.add-type-toggle{display:flex;background:#EBF7F1;border-radius:8px;padding:2px;flex-shrink:0;}
-.att-btn{padding:5px 10px;border-radius:6px;border:none;font-size:11px;font-weight:700;
-  letter-spacing:.04em;cursor:pointer;color:#8AB8A4;background:transparent;transition:all .15s;}
-.att-btn.on{background:#3D7A5E;color:#fff;}
-.add-select{flex:1;background:#F0F8F4;border:1.5px solid #D6EDE3;border-radius:9px;
-  padding:8px 10px;font-size:13px;font-family:'Inter',sans-serif;color:#1A3028;outline:none;
-  appearance:none;-webkit-appearance:none;min-width:0;}
-.add-select:focus{border-color:#3D7A5E;}
-.add-confirm{width:34px;height:34px;border-radius:9px;background:#3D7A5E;color:#fff;
-  border:none;cursor:pointer;font-size:20px;line-height:1;flex-shrink:0;transition:background .15s;}
-.add-confirm:hover{background:#2D5243;}
-.empty-day{padding:18px;font-size:13px;color:#B8DECA;font-style:italic;}
-
-/* Programme view */
-.prog-view{padding:20px;}
-.loop-overview{background:linear-gradient(135deg,#1A3028 0%,#2D5243 100%);
-  border-radius:16px;padding:20px;margin-bottom:20px;
-  box-shadow:0 4px 16px rgba(26,48,40,.18);position:relative;overflow:hidden;}
-.loop-overview::before{content:'';position:absolute;right:-20px;top:-20px;
-  width:100px;height:100px;border-radius:50%;background:rgba(200,169,110,.1);pointer-events:none;}
-.lo-title{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
-  color:rgba(255,255,255,.4);margin-bottom:14px;}
-.lo-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;}
-.lo-day{display:flex;flex-direction:column;align-items:center;gap:5px;}
-.lo-d-label{font-size:9px;color:rgba(255,255,255,.35);letter-spacing:.06em;text-transform:uppercase;}
-.lo-d-count{font-size:14px;font-weight:600;color:#fff;font-variant-numeric:tabular-nums;}
-.lo-d-dot{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.12);}
-.lo-d-dot.done{background:#C8A96E;}
-.dpb-block{margin-bottom:18px;}
-.dpb-label{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
-  color:#6AAF8B;margin-bottom:8px;display:flex;align-items:center;gap:8px;}
-.dpb-label .line{flex:1;height:1px;background:#D6EDE3;}
-.dpb-done-tag{font-size:9px;background:#3D7A5E;color:#fff;padding:2px 7px;border-radius:10px;}
-.dpb-done-tag.partial{background:#C8A96E;}
-.dpb-pills{display:flex;flex-wrap:wrap;gap:6px;}
-.dpb-pill{border-radius:20px;padding:5px 13px;font-size:12px;font-weight:600;}
-.dpb-pill.hizb{background:#EBF7F1;color:#2D5243;border:1px solid #B8DECA;}
-.dpb-pill.sourate{background:#FDF6EB;color:#8B6914;border:1px solid #EDD9A3;}
-.dpb-pill.pill-done{opacity:0.55;text-decoration:line-through;}
-.dpb-empty{font-size:12px;color:#B8DECA;font-style:italic;}
-.sec-label{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
-  color:#6AAF8B;margin-bottom:14px;}
-
-/* ── Item checkbox ── */
-.assigned-item.item-done{opacity:0.6;}
-.item-check{width:24px;height:24px;border-radius:7px;border:1.5px solid #C8DFD5;background:#fff;
-  cursor:pointer;font-size:13px;font-weight:700;color:#fff;flex-shrink:0;transition:all .15s;
-  display:flex;align-items:center;justify-content:center;}
-.item-check.checked{background:#3D7A5E;border-color:#3D7A5E;}
-.item-check:hover{border-color:#3D7A5E;}
-.ai-label{transition:color .15s;}
-.item-done .ai-label{text-decoration:line-through;color:#B8DECA;}
-
-/* Day circle partial state */
-.dp-btn.partial{border-color:#C8A96E;color:#C8A96E;background:#FDF6EB;}
-
-/* ── Progress circle card ── */
-.circle-card{background:#fff;border:1.5px solid #D6EDE3;border-radius:18px;
-  padding:24px;margin-bottom:20px;box-shadow:0 2px 12px rgba(26,48,40,.06);
-  display:flex;flex-direction:column;align-items:center;}
-.circle-title{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
-  color:#6AAF8B;margin-bottom:18px;}
-.circle-wrap{position:relative;display:flex;align-items:center;justify-content:center;}
-.circle-center{position:absolute;display:flex;flex-direction:column;align-items:center;}
-.circle-pct{font-size:30px;font-weight:300;color:#1A3028;line-height:1;font-variant-numeric:tabular-nums;}
-.circle-sub{font-size:11px;color:#8AB8A4;margin-top:4px;font-weight:600;}
-.circle-legend{display:flex;gap:18px;margin-top:18px;}
-.circle-legend-item{display:flex;align-items:center;gap:6px;font-size:11px;color:#6AAF8B;font-weight:600;}
-.circle-legend-item .dot{width:8px;height:8px;border-radius:50%;display:inline-block;}
-.circle-legend-item .dot.hizb{background:#3D7A5E;}
-.circle-legend-item .dot.sourate{background:#C8A96E;}
-
-/* ── Historique ── */
-.hist-view{padding:20px;}
-.hist-week{background:#fff;border:1.5px solid #D6EDE3;border-radius:14px;
-  padding:16px 18px;margin-bottom:12px;box-shadow:0 1px 6px rgba(26,48,40,.04);}
-.hist-week-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;}
-.hist-week-label{font-size:13px;font-weight:600;color:#1A3028;}
-.hist-week-badge{font-size:10px;font-weight:700;padding:3px 9px;border-radius:20px;}
-.hist-week-badge.complete{background:#EBF7F1;color:#3D7A5E;border:1px solid #B8DECA;}
-.hist-week-badge.partial{background:#FDF6EB;color:#C8A96E;border:1px solid #EDD9A3;}
-.hist-week-badge.current{background:#1A3028;color:#fff;}
-.hist-dots{display:flex;gap:5px;}
-.hist-dot{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;
-  justify-content:center;font-size:9px;font-weight:700;letter-spacing:.04em;
-  text-transform:uppercase;border:1.5px solid #E5EDE9;color:#C8DFD5;background:#F5FAF7;}
-.hist-dot.done{background:#3D7A5E;border-color:#3D7A5E;color:#fff;}
-.hist-dot.today{border-color:#C8A96E;}
-.hist-empty{text-align:center;padding:40px 20px;color:#B8DECA;font-size:13px;line-height:1.7;}
-
-/* Notif panel */
-.notif-panel{margin:16px 20px 0;background:#fff;border:1.5px solid #D6EDE3;
-  border-radius:16px;padding:20px;box-shadow:0 2px 12px rgba(26,48,40,.06);}
-.notif-title{font-size:13px;font-weight:700;color:#1A3028;margin-bottom:4px;}
-.notif-sub{font-size:12px;color:#8AB8A4;margin-bottom:16px;line-height:1.5;}
-.notif-status{display:flex;align-items:center;gap:8px;font-size:12px;
-  padding:10px 14px;border-radius:10px;margin-bottom:14px;}
-.notif-status.granted{background:#EBF7F1;color:#2D5243;}
-.notif-status.denied{background:#FFF0F0;color:#C05050;}
-.notif-status.default{background:#F5F5F5;color:#888;}
-.notif-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
-.notif-dot.granted{background:#3D7A5E;}
-.notif-dot.denied{background:#E07070;}
-.notif-dot.default{background:#CCC;}
-.notif-btn{width:100%;padding:12px;border-radius:10px;border:none;
-  font-family:'Inter',sans-serif;font-size:13px;font-weight:700;
-  cursor:pointer;letter-spacing:.04em;transition:all .15s;margin-bottom:8px;}
-.notif-btn.primary{background:#3D7A5E;color:#fff;}
-.notif-btn.primary:hover{background:#2D5243;}
-.notif-btn.secondary{background:#EBF7F1;color:#3D7A5E;border:1.5px solid #B8DECA;}
-.notif-time-row{display:flex;align-items:center;gap:10px;margin-bottom:14px;}
-.notif-time-label{font-size:12px;color:#6AAF8B;font-weight:500;white-space:nowrap;}
-.notif-time-input{flex:1;background:#F0F8F4;border:1.5px solid #D6EDE3;border-radius:9px;
-  padding:8px 12px;font-size:14px;font-family:'Inter',sans-serif;color:#1A3028;outline:none;}
-.notif-time-input:focus{border-color:#3D7A5E;}
-
-/* Toast */
-.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);
-  background:#1A3028;color:#fff;padding:9px 20px;border-radius:20px;
-  font-size:13px;font-weight:600;opacity:0;transition:opacity .25s;
-  pointer-events:none;white-space:nowrap;z-index:999;
-  box-shadow:0 4px 16px rgba(26,48,40,.3);}
+.page{padding:16px 20px 24px;display:flex;flex-direction:column;gap:14px;}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:#D6EDE3;border-radius:12px;padding:4px;}
+.seg button{min-height:40px;border:none;border-radius:9px;font-size:14px;font-weight:600;background:transparent;color:#2D5243;}
+.seg button.on{background:#fff;color:#1A3028;box-shadow:0 1px 4px rgba(26,48,40,.12);}
+.seg.or{background:#F5EBD6;} .seg.or button{color:#6B5426;} .seg.or button.on{color:#1A3028;}
+.nav-row{display:flex;align-items:center;gap:10px;}
+.nav-btn{width:44px;height:44px;border-radius:12px;border:1.5px solid #D6EDE3;background:#fff;color:#3D7A5E;font-size:20px;flex-shrink:0;}
+.nav-mid{flex:1;text-align:center;background:none;border:none;}
+.nav-titre{font-size:17px;font-weight:700;}
+.nav-sous{font-size:12px;color:#4F7A66;margin-top:2px;}
+.carte{background:#fff;border:1.5px solid #D6EDE3;border-radius:16px;overflow:hidden;}
+.carte-tete{display:flex;align-items:baseline;justify-content:space-between;padding:12px 16px;}
+.carte-tete p:first-child{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;}
+.carte-tete .ar{font-family:'Amiri',serif;font-size:16px;}
+.c-appr{border-color:#EDD9A3;} .c-appr .carte-tete{background:#FDF6EB;color:#8A6A2E;}
+.c-jadid{border-color:#C9DDE8;} .c-jadid .carte-tete{background:#EDF5FA;color:#245A75;}
+.c-qadim .carte-tete{background:#EBF7F1;color:#2D5243;}
+.ligne{width:100%;min-height:60px;display:flex;align-items:center;gap:12px;padding:10px 16px;background:none;border:none;border-top:1px solid #EEF3F0;text-align:left;}
+.case{width:26px;height:26px;flex-shrink:0;border-radius:8px;border:2px solid #B8C9C0;background:#fff;display:flex;align-items:center;justify-content:center;}
+.l-titre{display:block;font-size:15px;font-weight:600;color:#1A3028;}
+.l-sous{display:block;font-size:12px;color:#5F7368;margin-top:2px;}
+.ligne.fait .l-titre{color:#6B7F75;text-decoration:line-through;}
+.vide-txt{padding:14px 16px;border-top:1px solid #EEF3F0;font-size:13px;color:#5F7368;}
+.resume-jour{display:flex;align-items:center;gap:14px;background:#fff;border:1.5px solid #D6EDE3;border-radius:16px;padding:14px 16px;}
+.btn-princ{min-height:50px;border:none;border-radius:14px;background:#3D7A5E;color:#fff;font-size:15px;font-weight:700;width:100%;}
+.btn-sec{min-height:44px;border-radius:12px;border:1.5px solid #D6EDE3;background:#fff;color:#2D5243;font-size:14px;font-weight:600;padding:0 14px;}
+.titre-sec{font-size:15px;font-weight:700;}
+.muted{font-size:13px;color:#4F7A66;line-height:1.45;}
+.sem-ligne{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:14px;background:#fff;border:1.5px solid #D6EDE3;}
+.sem-ligne.auj{border-color:#1A3028;}
+.sem-jour{width:44px;flex-shrink:0;text-align:center;background:none;border:none;color:#1A3028;}
+.sem-jour b{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#4F7A66;}
+.sem-jour span{display:block;font-size:18px;font-weight:700;}
+.puce{min-height:36px;display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:10px;font-size:13px;font-weight:500;text-align:left;background:#fff;border:1.5px solid #D6EDE3;color:#1A3028;min-width:0;}
+.puce .pc{width:16px;height:16px;flex-shrink:0;border-radius:5px;border:2px solid #B8C9C0;}
+.puce .tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.puce.a{border-color:#EDD9A3;} .puce.a.on{background:#FDF6EB;} .puce.a.on .pc{background:#C8A96E;border-color:#C8A96E;}
+.puce.j{border-color:#C9DDE8;} .puce.j.on{background:#EDF5FA;} .puce.j.on .pc{background:#2F6F8F;border-color:#2F6F8F;}
+.puce.q{border-color:#B8DECA;} .puce.q.on{background:#EBF7F1;} .puce.q.on .pc{background:#3D7A5E;border-color:#3D7A5E;}
+.puce.off{border-color:#E3E8E5;color:#5F7368;cursor:default;}
+.mois{background:#fff;border:1.5px solid #D6EDE3;border-radius:16px;padding:12px;}
+.mois-grille{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;}
+.mois-tete{text-align:center;font-size:11px;font-weight:700;color:#4F7A66;margin-bottom:4px;}
+.jcase{aspect-ratio:1;min-height:40px;border-radius:50%;font-size:13px;font-weight:600;border:2px solid transparent;background:transparent;color:#4F7A66;padding:0;}
+.jcase.fait{background:#3D7A5E;border-color:#3D7A5E;color:#fff;}
+.jcase.partiel{background:#FDF6EB;border-color:#C8A96E;color:#1A3028;}
+.jcase.manque{border:2px dashed #B5523B;color:#8E3B29;background:#fff;}
+.jcase.prevu{color:#1A3028;}
+.jcase.auj{outline:2px solid #1A3028;outline-offset:1px;}
+.legende{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:12px;}
+.legende span{display:flex;align-items:center;gap:6px;}
+.champ{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#4F7A66;flex:1;min-width:0;}
+.champ select{min-height:44px;border:1.5px solid #D6EDE3;border-radius:10px;background:#F0F8F4;padding:0 10px;font-size:14px;color:#1A3028;width:100%;}
+.or .champ{color:#6B5426;} .or .champ select{border-color:#EDD9A3;background:#FFFCF6;}
+.ble .champ select{border-color:#C9DDE8;}
+.pas{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.pas-ctl{display:flex;align-items:center;gap:6px;}
+.pas-ctl button{width:44px;height:44px;border-radius:12px;border:1.5px solid #B8DECA;background:#fff;color:#3D7A5E;font-size:20px;}
+.or .pas-ctl button{border-color:#EDD9A3;color:#8A6A2E;}
+.ble .pas-ctl button{border-color:#C9DDE8;color:#245A75;}
+.pas-val{min-width:76px;text-align:center;font-size:15px;font-weight:700;}
+.puces7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;}
+.puces7 button{min-height:44px;border-radius:10px;font-size:13px;font-weight:700;background:#fff;color:#5F7368;border:1.5px dashed #B8C9C0;}
+.puces7.v button.on{background:#3D7A5E;color:#fff;border:1.5px solid #3D7A5E;}
+.puces7.o button.on{background:#C8A96E;color:#1A3028;border:1.5px solid #C8A96E;}
+.corps{padding:14px 16px 16px;display:flex;flex-direction:column;gap:16px;}
+.lbl{font-size:13px;font-weight:600;margin-bottom:8px;}
+.aide{font-size:12px;color:#4F7A66;margin-top:6px;line-height:1.4;}
+.or .aide{color:#6B5426;} .ble .aide{color:#245A75;}
+.encart{padding:10px 12px;border-radius:12px;font-size:13px;line-height:1.45;}
+.stat{border-radius:16px;padding:14px;}
+.stat b{display:block;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;}
+.stat .gros{font-size:30px;font-weight:700;line-height:1;margin-top:6px;}
+.stat .gros span{font-size:15px;font-weight:600;}
+.barre{height:8px;border-radius:4px;background:#EEF2F0;overflow:hidden;}
+.barre>div{height:100%;border-radius:4px;}
+.carre{width:22px;height:22px;border-radius:6px;background:#EEF2F0;}
+.carre.fait{background:#3D7A5E;} .carre.partiel{border:2px solid #C8A96E;background:#FDF6EB;} .carre.manque{border:2px dashed #B5523B;background:#fff;}
+.notif-panel{margin:16px 20px 0;background:#fff;border:1.5px solid #D6EDE3;border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:12px;}
+.notif-panel input{min-height:44px;border:1.5px solid #D6EDE3;border-radius:10px;background:#F0F8F4;padding:0 12px;font-size:15px;}
+.toast{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 24px);left:50%;transform:translateX(-50%);background:#1A3028;color:#fff;padding:10px 20px;border-radius:20px;font-size:13px;font-weight:600;opacity:0;transition:opacity .25s;pointer-events:none;z-index:999;max-width:90vw;text-align:center;}
 .toast.on{opacity:1;}
-
-/* Confetti overlay */
 .confetti-wrap{position:fixed;inset:0;pointer-events:none;z-index:500;overflow:hidden;}
-@keyframes confettiFall{
-  0%{transform:translateY(-10px) rotate(0deg);opacity:1;}
-  100%{transform:translateY(110vh) rotate(720deg);opacity:0;}
-}
-.confetti-piece{position:absolute;top:-10px;width:8px;height:8px;border-radius:2px;
-  animation:confettiFall linear forwards;}
+@keyframes confettiFall{0%{transform:translateY(-10px) rotate(0deg);opacity:1;}100%{transform:translateY(110vh) rotate(720deg);opacity:0;}}
+.confetti-piece{position:absolute;top:-10px;border-radius:2px;animation:confettiFall linear forwards;}
+@media (prefers-reduced-motion: reduce){.confetti-wrap{display:none}.toast{transition:none}}
 `;
 
-// ─── Confetti ─────────────────────────────────────────────────────────────────
 function Confetti({ show }) {
+  const pieces = useMemo(() => Array.from({ length: 40 }, (_, i) => ({
+    id: i, left: Math.random() * 100, color: ["#3D7A5E", "#6AAF8B", "#C8A96E", "#B8DECA", "#2F6F8F"][i % 5],
+    delay: Math.random() * 0.8, duration: 1.5 + Math.random(), size: 6 + Math.random() * 8,
+  })), [show]);
   if (!show) return null;
-  const pieces = Array.from({length:40},(_,i)=>({
-    id:i,
-    left: Math.random()*100,
-    color:["#3D7A5E","#6AAF8B","#C8A96E","#B8DECA","#1A3028"][i%5],
-    delay: Math.random()*0.8,
-    duration: 1.5+Math.random()*1,
-    size: 6+Math.random()*8,
-  }));
   return (
-    <div className="confetti-wrap">
-      {pieces.map(p=>(
-        <div key={p.id} className="confetti-piece" style={{
-          left:`${p.left}%`, background:p.color,
-          width:p.size, height:p.size,
-          animationDelay:`${p.delay}s`,
-          animationDuration:`${p.duration}s`,
-        }}/>
+    <div className="confetti-wrap" aria-hidden="true">
+      {pieces.map((p) => (
+        <div key={p.id} className="confetti-piece" style={{ left: `${p.left}%`, background: p.color, width: p.size, height: p.size, animationDelay: `${p.delay}s`, animationDuration: `${p.duration}s` }} />
       ))}
     </div>
   );
 }
 
-// ─── App ─────────────────────────────────────────────────────────────────────
+const Coche = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.5l2.6 2.5L11 4.5" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
+
+function Ligne({ fait, couleur, titre, sous, onClick }) {
+  return (
+    <button type="button" className={`ligne${fait ? " fait" : ""}`} aria-pressed={fait} onClick={onClick}>
+      <span className="case" style={fait ? { background: couleur, borderColor: couleur } : null}>{fait ? <Coche /> : null}</span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span className="l-titre">{titre}</span>
+        {sous ? <span className="l-sous">{sous}</span> : null}
+      </span>
+    </button>
+  );
+}
+
+function Pas({ valeur, moins, plus, libelle, aide }) {
+  return (
+    <div className="pas">
+      <div>
+        <p style={{ fontSize: 13, fontWeight: 600 }}>{libelle}</p>
+        {aide ? <p className="aide" style={{ marginTop: 2 }}>{aide}</p> : null}
+      </div>
+      <div className="pas-ctl">
+        <button type="button" aria-label="Moins" onClick={moins}>−</button>
+        <p className="pas-val">{valeur}</p>
+        <button type="button" aria-label="Plus" onClick={plus}>+</button>
+      </div>
+    </div>
+  );
+}
+
+function Puces7({ valeurs, onChange, classe }) {
+  const L = ["L", "M", "M", "J", "V", "S", "D"];
+  return (
+    <div className={`puces7 ${classe}`}>
+      {valeurs.map((v, i) => (
+        <button key={i} type="button" className={v ? "on" : ""} aria-pressed={!!v} aria-label={JOURS[i]}
+          onClick={() => { const a = valeurs.slice(); a[i] = a[i] ? 0 : 1; onChange(a); }}>{L[i]}</button>
+      ))}
+    </div>
+  );
+}
+
+const pluriel = (n, mot, mots) => `${n} ${n > 1 ? (mots || mot + "s") : mot}`;
+const OPTIONS_SOURATES = SOURATES.map((s, i) => <option key={s.id} value={i + 1}>{s.label}</option>);
+const PAGES = Array.from({ length: 604 }, (_, i) => i + 1);
+
+// ═══ App ══════════════════════════════════════════════════════════════════════
 export default function App() {
-  const [data, setData] = useState(load);
-  const [tab, setTab] = useState("semaine");
-  const [selectedDay, setSelectedDay] = useState(todayIdx());
-  const [addType, setAddType] = useState("hizb");
-  const [addVal, setAddVal] = useState(HIZBS[0].id);
-  const [toast, setToast] = useState({ msg:"", on:false });
-  const [showNotif, setShowNotif] = useState(false);
-  const [notifPerm, setNotifPerm] = useState(typeof Notification!=="undefined" ? Notification.permission : "unsupported");
-  const [notifTime, setNotifTime] = useState(data.notifTime || "08:00");
+  const [data, setData] = useState(charger);
+  const [onglet, setOnglet] = useState(() => (data.reglages.appr.length || data.reglages.qadim.length ? "calendrier" : "programme"));
+  const [toast, setToast] = useState({ msg: "", on: false });
   const [confetti, setConfetti] = useState(false);
-  const timerRef = useRef(null);
+  const [notifOuvert, setNotifOuvert] = useState(false);
+  const minuteur = useRef(null);
+  const auj = aujourdhui();
 
-  const weekKey = getWeekKey();
-  const thisWeek = data.weeks?.[weekKey] || { itemDone:{}, schedule:{} };
-  const schedule = thisWeek.schedule || {};
-  const itemDone = thisWeek.itemDone || {}; // { [dayIdx]: [itemId, itemId...] }
+  const flash = useMemo(() => (msg) => {
+    if (minuteur.current) clearTimeout(minuteur.current);
+    setToast({ msg, on: true });
+    minuteur.current = setTimeout(() => setToast((t) => ({ ...t, on: false })), 2400);
+  }, []);
+  useMiseAJour(flash);
 
-  function persist(next) { setData(next); save(next); }
-
-  function updateWeek(fn) {
-    const prev = data.weeks?.[weekKey] || { itemDone:{}, schedule:{} };
-    const updated = fn(JSON.parse(JSON.stringify(prev)));
-    const newData = { ...data, weeks: { ...(data.weeks||{}), [weekKey]: updated } };
-    // Auto-detect full loop completion (all assigned items across the week validated)
-    if (isWeekComplete(updated) && !isWeekComplete(prev)) {
-      triggerKhatmaPrompt(newData);
-    }
-    persist(newData);
+  function maj(fn) {
+    setData((prev) => { const next = fn(prev); enregistrer(next); return next; });
   }
 
-  function triggerKhatmaPrompt(d) {
-    setConfetti(true);
-    setTimeout(()=>setConfetti(false), 2500);
-    flash("🎉 Boucle complète cette semaine !");
-  }
-
-  function flash(msg) {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setToast({ msg, on:true });
-    timerRef.current = setTimeout(()=>setToast(t=>({...t,on:false})), 2200);
-  }
-
-  function toggleItemDone(dayIdx, itemId) {
-    updateWeek(w => {
-      const id = w.itemDone || {};
-      const list = id[dayIdx] || [];
-      id[dayIdx] = list.includes(itemId) ? list.filter(x=>x!==itemId) : [...list, itemId];
-      w.itemDone = id;
-      return w;
+  function basculer(date, cles) {
+    maj((d) => {
+      const f = { ...(d.faits[date] || {}) };
+      const tous = cles.every((k) => f[k]);
+      cles.forEach((k) => { if (tous) delete f[k]; else f[k] = 1; });
+      const j = journee(d, date);
+      // Les étapes : une sourate terminée, un tour de Qadim complet.
+      const fin = j.appr ? sourateTerminee(j.appr) : null;
+      if (f.a && fin) f.fin = fin; else delete f.fin;
+      const qOk = j.qadim.hizbs.length > 0 && j.qadim.hizbs.every((_, i) => f["q" + i]);
+      if (qOk && j.qadim.finTour) f.tour = 1; else delete f.tour;
+      const faits = { ...d.faits };
+      if (Object.keys(f).length) faits[date] = f; else delete faits[date];
+      const next = { ...d, faits };
+      const apres = journee(next, date), avant = journee(d, date);
+      if (apres.total && apres.n === apres.total && avant.n < avant.total) {
+        setConfetti(true); setTimeout(() => setConfetti(false), 2600);
+        flash("Journée complète, barak Allahu fik");
+      }
+      return next;
     });
   }
-
-  function addToDay(dayIdx) {
-    if (!addVal) return;
-    updateWeek(w=>{
-      const sch=w.schedule||{};
-      const list=sch[dayIdx]||[];
-      if (!list.find(x=>x.id===addVal)) sch[dayIdx]=[...list,{type:addType,id:addVal}];
-      w.schedule=sch; return w;
-    });
-    flash("Ajouté ✓");
-  }
-
-  function removeFromDay(dayIdx, itemId) {
-    updateWeek(w=>{
-      const sch=w.schedule||{};
-      sch[dayIdx]=(sch[dayIdx]||[]).filter(x=>x.id!==itemId);
-      const id=w.itemDone||{};
-      id[dayIdx]=(id[dayIdx]||[]).filter(x=>x!==itemId);
-      w.schedule=sch; w.itemDone=id; return w;
-    });
-  }
-
-  // ── Notifications ──
-  async function handleEnableNotif() {
-    const res = await requestNotifPermission();
-    setNotifPerm(res);
-    if (res==="granted") {
-      persist({...data, notifEnabled:true, notifTime});
-      scheduleTestNotif();
-      flash("Notifications activées ✓");
-      setShowNotif(false);
-    } else {
-      flash("Notifications refusées par le navigateur");
-    }
-  }
-
-  function saveNotifTime() {
-    persist({...data, notifTime, notifEnabled:true});
-    flash("Heure de rappel enregistrée ✓");
-    setShowNotif(false);
-  }
-
-  // ── Helpers ──
-  function getItemLabel(item) {
-    if (item.type==="hizb") return HIZBS.find(h=>h.id===item.id)?.label||item.id;
-    return SOURATES.find(s=>s.id===item.id)?.label||item.id;
-  }
-  function getItemSub(item) {
-    if (item.type==="hizb"){const h=HIZBS.find(h=>h.id===item.id);return h?`Juz ${h.juz}`:"";}
-    const s=SOURATES.find(s=>s.id===item.id);return s?`P. ${s.pages}`:"";
-  }
-
-  // Total items planned this week & how many validated (across all days)
-  const allPlannedItems = Object.entries(schedule).flatMap(([day, items]) => (items||[]).map(it => ({...it, day})));
-  const totalPlanned = allPlannedItems.length;
-  const totalValidated = allPlannedItems.filter(it => (itemDone[it.day]||[]).includes(it.id)).length;
-
-  // Personal loop = unique hizbs/sourates assigned across the week (the user's own boucle)
-  const plannedHizbIds = new Set();
-  const plannedSourateIds = new Set();
-  const validatedHizbIds = new Set();
-  const validatedSourateIds = new Set();
-  allPlannedItems.forEach(it => {
-    if (it.type==="hizb") plannedHizbIds.add(it.id);
-    else plannedSourateIds.add(it.id);
-    if ((itemDone[it.day]||[]).includes(it.id)) {
-      if (it.type==="hizb") validatedHizbIds.add(it.id);
-      else validatedSourateIds.add(it.id);
-    }
-  });
-
-  const hizbPlanned = plannedHizbIds.size;
-  const souratePlanned = plannedSourateIds.size;
-  const hizbValidatedCount = validatedHizbIds.size;
-  const sourateValidatedCount = validatedSourateIds.size;
-  const hizbPercent = hizbPlanned ? Math.round((hizbValidatedCount/hizbPlanned)*100) : 0;
-  const souratePercent = souratePlanned ? Math.round((sourateValidatedCount/souratePlanned)*100) : 0;
-  const totalLoopUnits = hizbPlanned + souratePlanned;
-  const validatedCount = hizbValidatedCount + sourateValidatedCount;
-  const loopPercent = totalLoopUnits ? Math.round((validatedCount/totalLoopUnits)*100) : 0;
-
-  function switchType(t) { setAddType(t); setAddVal(t==="hizb"?HIZBS[0].id:SOURATES[0].id); }
-  const options = addType==="hizb" ? HIZBS : SOURATES;
-
-  // ── Historique ──
-  const allWeeks = Object.entries(data.weeks||{})
-    .sort(([a],[b])=>b.localeCompare(a));
-
-  const notifStatusLabel = { granted:"Activées", denied:"Refusées (modifier dans les réglages)", default:"Non activées", unsupported:"Non supportées" };
 
   return (
     <>
       <style>{CSS}</style>
-      <Confetti show={confetti}/>
+      <Confetti show={confetti} />
       <div className="app">
-
-        {/* Header */}
-        <div className="hdr">
-          <div className="hdr-logo"><WirdiLogo size={42}/></div>
-          <div className="hdr-text">
-            <div className="hdr-brand">Wirdi<span>App</span></div>
-            <div className="hdr-sub">مراجعة القرآن الكريم</div>
+        <header className="hdr">
+          <WirdiLogo size={40} />
+          <div>
+            <p className="hdr-brand">Wirdi<span>App</span></p>
+            <p className="hdr-sub" lang="ar">مراجعة القرآن الكريم</p>
           </div>
-          <button
-            className={`hdr-notif${data.notifEnabled?" active":""}`}
-            onClick={()=>setShowNotif(v=>!v)}
-            title="Notifications"
-          >🔔</button>
+          <button type="button" className={`hdr-notif${data.notifEnabled ? " on" : ""}`} aria-label="Rappel quotidien" aria-expanded={notifOuvert} onClick={() => setNotifOuvert((v) => !v)}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
+          </button>
+        </header>
+
+        {notifOuvert ? <PanneauNotif data={data} maj={maj} flash={flash} fermer={() => setNotifOuvert(false)} /> : null}
+
+        <nav className="tabs" aria-label="Onglets">
+          {[["calendrier", "Calendrier"], ["programme", "Programme"], ["historique", "Historique"]].map(([k, l]) => (
+            <button key={k} type="button" className={`tab${onglet === k ? " on" : ""}`} aria-current={onglet === k ? "page" : undefined} onClick={() => setOnglet(k)}>{l}</button>
+          ))}
+        </nav>
+
+        {onglet === "calendrier" ? <Calendrier data={data} auj={auj} basculer={basculer} versProgramme={() => setOnglet("programme")} /> : null}
+        {onglet === "programme" ? <Programme data={data} auj={auj} maj={maj} flash={flash} versCalendrier={() => setOnglet("calendrier")} /> : null}
+        {onglet === "historique" ? <Historique data={data} auj={auj} /> : null}
+      </div>
+      <div className={`toast${toast.on ? " on" : ""}`} role="status">{toast.msg}</div>
+    </>
+  );
+}
+
+// ─── Rappel quotidien ─────────────────────────────────────────────────────────
+function PanneauNotif({ data, maj, flash, fermer }) {
+  const [perm, setPerm] = useState(typeof Notification !== "undefined" ? Notification.permission : "unsupported");
+  const [heure, setHeure] = useState(data.notifTime);
+  const etat = { granted: "Activées", denied: "Refusées : à changer dans les réglages du téléphone", default: "Pas encore activées", unsupported: "Pas disponibles sur ce navigateur" };
+  return (
+    <div className="notif-panel">
+      <p className="titre-sec">Rappel quotidien</p>
+      <p className="muted">{etat[perm] || perm}</p>
+      {perm === "granted" ? (
+        <>
+          <label className="champ">Heure du rappel<input type="time" value={heure} onChange={(e) => setHeure(e.target.value)} /></label>
+          <button type="button" className="btn-princ" onClick={() => { maj((d) => ({ ...d, notifTime: heure, notifEnabled: true })); flash("Heure de rappel enregistrée"); fermer(); }}>Enregistrer l'heure</button>
+          <button type="button" className="btn-sec" onClick={notifTest}>Tester la notification</button>
+        </>
+      ) : null}
+      {perm === "default" ? (
+        <button type="button" className="btn-princ" onClick={async () => {
+          const r = await demanderNotif(); setPerm(r);
+          if (r === "granted") { maj((d) => ({ ...d, notifEnabled: true })); notifTest(); flash("Notifications activées"); }
+        }}>Activer les notifications</button>
+      ) : null}
+    </div>
+  );
+}
+
+// ═══ Calendrier ═══════════════════════════════════════════════════════════════
+function Calendrier({ data, auj, basculer, versProgramme }) {
+  const [vue, setVue] = useState("jour");
+  const [date, setDate] = useState(auj);
+  const rien = !data.reglages.appr.length && !data.reglages.qadim.length;
+
+  if (rien) {
+    return (
+      <div className="page">
+        <div className="carte" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
+          <p className="titre-sec">Bienvenue dans le nouveau WirdiApp</p>
+          <p className="muted">Réglez votre apprentissage, votre Jadid et votre Qadim une seule fois : le calendrier se remplit ensuite tout seul, jour après jour.</p>
+          <button type="button" className="btn-princ" onClick={versProgramme}>Régler mon programme</button>
         </div>
+      </div>
+    );
+  }
 
-        {/* Notif panel */}
-        {showNotif && (
-          <div className="notif-panel">
-            <div className="notif-title">Rappel quotidien</div>
-            <div className="notif-sub">Reçois une notification chaque jour pour te rappeler ta séance de révision.</div>
-            <div className={`notif-status ${notifPerm}`}>
-              <div className={`notif-dot ${notifPerm}`}/>
-              {notifStatusLabel[notifPerm]||notifPerm}
-            </div>
-            {notifPerm==="granted" && (
-              <>
-                <div className="notif-time-row">
-                  <span className="notif-time-label">Heure du rappel</span>
-                  <input className="notif-time-input" type="time" value={notifTime}
-                    onChange={e=>setNotifTime(e.target.value)}/>
-                </div>
-                <button className="notif-btn primary" onClick={saveNotifTime}>Enregistrer l'heure</button>
-                <button className="notif-btn secondary" onClick={scheduleTestNotif}>Tester la notification</button>
-              </>
-            )}
-            {notifPerm!=="granted" && notifPerm!=="unsupported" && (
-              <button className="notif-btn primary" onClick={handleEnableNotif}>
-                {notifPerm==="denied"?"Voir les réglages du navigateur":"Activer les notifications"}
-              </button>
-            )}
-            {notifPerm==="unsupported" && (
-              <div style={{fontSize:12,color:"#B8DECA",fontStyle:"italic"}}>Les notifications ne sont pas supportées sur ce navigateur.</div>
-            )}
-          </div>
+  const ouvrir = (d) => { setDate(d); setVue("jour"); };
+  return (
+    <div className="page">
+      <div className="seg" role="group" aria-label="Vue du calendrier">
+        {[["jour", "Jour"], ["semaine", "Semaine"], ["mois", "Mois"]].map(([v, l]) => (
+          <button key={v} type="button" className={vue === v ? "on" : ""} aria-pressed={vue === v} onClick={() => setVue(v)}>{l}</button>
+        ))}
+      </div>
+      {vue === "jour" ? <VueJour data={data} auj={auj} date={date} setDate={setDate} basculer={basculer} /> : null}
+      {vue === "semaine" ? <VueSemaine data={data} auj={auj} date={date} setDate={setDate} basculer={basculer} ouvrir={ouvrir} /> : null}
+      {vue === "mois" ? <VueMois data={data} auj={auj} date={date} setDate={setDate} ouvrir={ouvrir} /> : null}
+    </div>
+  );
+}
+
+function VueJour({ data, auj, date, setDate, basculer }) {
+  const j = journee(data, date);
+  const f = data.faits[date] || {};
+  const C = 2 * Math.PI * 23;
+  const sous = date === auj ? "Aujourd'hui" : date === addDays(auj, 1) ? "Demain" : date === addDays(auj, -1) ? "Hier" : (date < auj ? "Jour passé" : "À venir");
+  const message = !j.total ? "Rien de prévu ce jour-là" : j.n === j.total ? "Tout est fait, barak Allahu fik" : j.n === 0 ? "Rien de coché pour l'instant" : "Continuez, vous y êtes presque";
+  return (
+    <>
+      <div className="nav-row">
+        <button type="button" className="nav-btn" aria-label="Jour précédent" onClick={() => setDate(addDays(date, -1))}>‹</button>
+        <button type="button" className="nav-mid" onClick={() => setDate(auj)} aria-label="Revenir à aujourd'hui">
+          <p className="nav-titre">{dateLongue(date)}</p>
+          <p className="nav-sous">{sous}</p>
+        </button>
+        <button type="button" className="nav-btn" aria-label="Jour suivant" onClick={() => setDate(addDays(date, 1))}>›</button>
+      </div>
+
+      <div className="resume-jour">
+        <svg width="56" height="56" viewBox="0 0 56 56" role="img" aria-label={`${j.n} sur ${j.total} faits`}>
+          <circle cx="28" cy="28" r="23" fill="none" stroke="#D6EDE3" strokeWidth="6" />
+          <circle cx="28" cy="28" r="23" fill="none" stroke="#3D7A5E" strokeWidth="6" strokeLinecap="round" strokeDasharray={`${j.total ? (C * j.n) / j.total : 0} ${C}`} transform="rotate(-90 28 28)" style={{ transition: "stroke-dasharray .4s" }} />
+        </svg>
+        <div>
+          <p style={{ fontSize: 22, fontWeight: 700 }}>{j.n} / {j.total}</p>
+          <p className="muted">{message}</p>
+        </div>
+      </div>
+
+      <section className="carte c-appr" aria-label="Apprentissage">
+        <div className="carte-tete"><p>Apprentissage · nouveau</p><p className="ar" lang="ar">حفظ</p></div>
+        {j.appr ? (
+          <Ligne fait={!!f.a} couleur="#C8A96E" titre={libelleAppr(j.appr)} sous={sousAppr(j.appr)} onClick={() => basculer(date, ["a"])} />
+        ) : (
+          <p className="vide-txt">{data.reglages.appr.length ? "Pas de nouveau ce jour-là : Jadid et Qadim seulement." : "Aucun apprentissage réglé."}</p>
         )}
+      </section>
 
-        {/* Tabs */}
-        <div className="tabs">
-          {[["semaine","Semaine"],["programme","Programme"],["historique","Historique"]].map(([k,l])=>(
-            <button key={k} className={`tab${tab===k?" on":""}`} onClick={()=>setTab(k)}>{l}</button>
+      <section className="carte c-jadid" aria-label="Jadid">
+        <div className="carte-tete"><p>Jadid · révision du récent</p><p className="ar" lang="ar">جديد</p></div>
+        {j.jadid ? (
+          <Ligne fait={!!f.j} couleur="#2F6F8F" titre={j.jadid.libelle} sous={j.jadid.sous} onClick={() => basculer(date, ["j"])} />
+        ) : (
+          <p className="vide-txt">Rien d'appris ces derniers jours.</p>
+        )}
+      </section>
+
+      <section className="carte c-qadim" aria-label="Qadim">
+        <div className="carte-tete"><p>Qadim · révision</p><p className="ar" lang="ar">قديم</p></div>
+        {j.qadim.hizbs.length ? j.qadim.hizbs.map((h, i) => (
+          <Ligne key={i} fait={!!f["q" + i]} couleur="#3D7A5E" titre={`Hizb ${h}`} sous={sousHizb(h)} onClick={() => basculer(date, ["q" + i])} />
+        )) : (
+          <p className="vide-txt">{data.reglages.qadim.length ? "Pas de Qadim ce jour-là." : "Aucun Qadim réglé."}</p>
+        )}
+      </section>
+    </>
+  );
+}
+
+const court = (t) => t.replace(" · versets ", " ").replace(/ à (\d)/, "–$1").replace(" en entier", "");
+
+function VueSemaine({ data, auj, date, setDate, basculer, ouvrir }) {
+  const lundi = lundiDe(date);
+  const jours = Array.from({ length: 7 }, (_, i) => addDays(lundi, i));
+  const complets = jours.filter((d) => statut(data, d, auj) === "fait").length;
+  return (
+    <>
+      <div className="nav-row">
+        <button type="button" className="nav-btn" aria-label="Semaine précédente" onClick={() => setDate(addDays(date, -7))}>‹</button>
+        <button type="button" className="nav-mid" onClick={() => setDate(auj)} aria-label="Revenir à cette semaine">
+          <p className="nav-titre">{fromIso(lundi).getDate()} – {dateCourte(addDays(lundi, 6))}</p>
+          <p className="nav-sous">{pluriel(complets, "jour complet", "jours complets")} sur 7</p>
+        </button>
+        <button type="button" className="nav-btn" aria-label="Semaine suivante" onClick={() => setDate(addDays(date, 7))}>›</button>
+      </div>
+      {jours.map((d, i) => {
+        const j = journee(data, d), f = data.faits[d] || {};
+        const qCles = j.qadim.hizbs.map((_, k) => "q" + k);
+        const qOn = qCles.length > 0 && qCles.every((k) => f[k]);
+        return (
+          <div key={d} className={`sem-ligne${d === auj ? " auj" : ""}`}>
+            <button type="button" className="sem-jour" onClick={() => ouvrir(d)} aria-label={`Ouvrir ${dateLongue(d)}`}>
+              <b>{JOURS_COURTS[i]}</b><span>{fromIso(d).getDate()}</span>
+            </button>
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+              {j.appr ? (
+                <button type="button" className={`puce a${f.a ? " on" : ""}`} aria-pressed={!!f.a} onClick={() => basculer(d, ["a"])}><span className="pc" /><span className="tx">Nouveau · {court(libelleAppr(j.appr))}</span></button>
+              ) : j.repos ? (
+                <span className="puce off"><span className="tx">Nouveau · pas ce jour-là</span></span>
+              ) : null}
+              {!j.total && !j.repos ? <span className="puce off"><span className="tx">Rien de prévu</span></span> : null}
+              {j.jadid ? (
+                <button type="button" className={`puce j${f.j ? " on" : ""}`} aria-pressed={!!f.j} onClick={() => basculer(d, ["j"])}><span className="pc" /><span className="tx">Jadid · {court(j.jadid.libelle)}</span></button>
+              ) : null}
+              {qCles.length ? (
+                <button type="button" className={`puce q${qOn ? " on" : ""}`} aria-pressed={qOn} onClick={() => basculer(d, qCles)}><span className="pc" /><span className="tx">Qadim · Hizb {j.qadim.hizbs.join(", ")}</span></button>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function VueMois({ data, auj, date, setDate, ouvrir }) {
+  const d0 = fromIso(date);
+  const premier = iso(new Date(d0.getFullYear(), d0.getMonth(), 1));
+  const nbJours = new Date(d0.getFullYear(), d0.getMonth() + 1, 0).getDate();
+  const cases = [];
+  for (let i = 0; i < jourSemaine(premier); i++) cases.push(null);
+  for (let n = 0; n < nbJours; n++) cases.push(addDays(premier, n));
+  let complets = 0, prevus = 0;
+  const mots = { fait: "tout fait", partiel: "en partie", manque: "manqué", aFaire: "à faire", aVenir: "à venir", vide: "rien de prévu" };
+  return (
+    <>
+      <div className="nav-row">
+        <button type="button" className="nav-btn" aria-label="Mois précédent" onClick={() => setDate(iso(new Date(d0.getFullYear(), d0.getMonth() - 1, 1)))}>‹</button>
+        <button type="button" className="nav-mid" onClick={() => setDate(auj)} aria-label="Revenir à ce mois">
+          <p className="nav-titre">{MOIS[d0.getMonth()][0].toUpperCase() + MOIS[d0.getMonth()].slice(1)} {d0.getFullYear()}</p>
+          <p className="nav-sous" id="mois-compte"> </p>
+        </button>
+        <button type="button" className="nav-btn" aria-label="Mois suivant" onClick={() => setDate(iso(new Date(d0.getFullYear(), d0.getMonth() + 1, 1)))}>›</button>
+      </div>
+      <div className="mois">
+        <div className="mois-grille">{["L", "M", "M", "J", "V", "S", "D"].map((l, i) => <span key={i} className="mois-tete">{l}</span>)}</div>
+        <div className="mois-grille">
+          {cases.map((d, i) => {
+            if (!d) return <span key={"v" + i} />;
+            const s = statut(data, d, auj);
+            if (d <= auj && s !== "vide") { prevus++; if (s === "fait") complets++; }
+            const cl = s === "fait" ? "fait" : s === "partiel" ? "partiel" : s === "manque" ? "manque" : s === "vide" ? "" : "prevu";
+            return (
+              <button key={d} type="button" className={`jcase ${cl}${d === auj ? " auj" : ""}`} aria-label={`${dateLongue(d)}, ${mots[s]}`} onClick={() => ouvrir(d)}>{fromIso(d).getDate()}</button>
+            );
+          })}
+        </div>
+      </div>
+      <p className="muted" style={{ textAlign: "center" }}>{prevus ? `${pluriel(complets, "jour complet", "jours complets")} sur ${prevus}` : "Pas encore de jour passé ce mois-ci"}</p>
+      <div className="legende">
+        <span><span style={{ width: 14, height: 14, borderRadius: "50%", background: "#3D7A5E" }} />Tout fait</span>
+        <span><span style={{ width: 10, height: 10, borderRadius: "50%", border: "2px solid #C8A96E", background: "#FDF6EB" }} />En partie</span>
+        <span><span style={{ width: 10, height: 10, borderRadius: "50%", border: "2px dashed #B5523B" }} />Manqué</span>
+        <span><span style={{ width: 10, height: 10, borderRadius: "50%", border: "2px solid #1A3028" }} />Aujourd'hui</span>
+      </div>
+      <p className="muted">Touchez un jour pour l'ouvrir.</p>
+    </>
+  );
+}
+
+// ═══ Programme ════════════════════════════════════════════════════════════════
+const DEFAUT_APPR = { unite: "versets", n: 5, jours: [1, 1, 1, 1, 1, 1, 0], ordre: "croissant" };
+const DEFAUT_QADIM = { deJuz: 0, aJuz: 0, parJour: 2, jours: [1, 1, 1, 1, 1, 1, 1] };
+const derniere = (l, date) => { let p = null; for (const x of l) if (x.date <= date) p = x; return p || l[l.length - 1] || null; };
+
+function brouillonDepuis(data, auj) {
+  const r = data.reglages;
+  const pa = derniere(r.appr, auj);
+  const pos = pa ? positionAu(r, auj) : null;
+  const pq = derniere(r.qadim, auj);
+  return {
+    appr: {
+      ...DEFAUT_APPR, ...(pa ? { unite: pa.unite, n: pa.n, jours: pa.jours, ordre: pa.ordre } : {}),
+      sourate: pos?.sourate ?? pa?.sourate ?? 67, verset: pos?.verset ?? pa?.verset ?? 1, page: pos?.page ?? pa?.page ?? 562,
+    },
+    jadid: r.jadid?.jours ?? 7,
+    qadim: { ...DEFAUT_QADIM, ...(pq ? { deJuz: pq.deJuz, aJuz: pq.aJuz, parJour: pq.parJour, jours: pq.jours } : {}) },
+  };
+}
+
+function Programme({ data, auj, maj, flash, versCalendrier }) {
+  const [b, setB] = useState(() => brouillonDepuis(data, auj));
+  const [planning, setPlanning] = useState(false);
+  if (planning) return <Planning data={data} auj={auj} maj={maj} flash={flash} retour={() => setPlanning(false)} />;
+
+  const A = b.appr, Q = b.qadim;
+  const setA = (o) => setB((x) => ({ ...x, appr: { ...x.appr, ...o } }));
+  const setQ = (o) => setB((x) => ({ ...x, qadim: { ...x.qadim, ...o } }));
+  const maxN = A.unite === "versets" ? 50 : 10;
+  const motU = A.unite === "pages" ? (A.n > 1 ? "pages" : "page") : A.unite === "sourate" ? (A.n > 1 ? "sourates" : "sourate") : (A.n > 1 ? "versets" : "verset");
+  const joursA = A.jours.filter(Boolean).length;
+  const hizbs = hizbsDe(Q);
+  const joursQ = Q.jours.filter(Boolean).length;
+  const tour = hizbs.length ? Math.ceil(hizbs.length / Math.min(Q.parJour, hizbs.length)) : 0;
+  const totalV = VERSETS[A.sourate - 1];
+  const sens = A.ordre === "decroissant";
+
+  function sauver() {
+    maj((d) => {
+      const r = d.reglages;
+      const pA = { date: auj, unite: A.unite, n: A.n, jours: A.jours, ordre: A.ordre, sourate: Number(A.sourate), verset: Number(A.verset), page: Number(A.page) };
+      const pQ = { date: auj, deJuz: Number(Q.deJuz), aJuz: Number(Q.aJuz), parJour: Q.parJour, jours: Q.jours };
+      const meme = (x, y, cles) => x && cles.every((k) => JSON.stringify(x[k]) === JSON.stringify(y[k]));
+      // Une nouvelle période seulement si quelque chose change ; celle du jour est remplacée.
+      const ajoute = (liste, p, cles, pos) => {
+        const der = liste[liste.length - 1];
+        if (meme(der, p, cles) && (!pos || meme(pos, p, Object.keys(pos)))) return liste;
+        return [...liste.filter((x) => x.date < auj), p];
+      };
+      const posAuj = positionAu(r, auj);
+      const pos = posAuj ? (A.unite === "pages" ? { page: posAuj.page } : A.unite === "sourate" ? { sourate: posAuj.sourate } : { sourate: posAuj.sourate, verset: posAuj.verset }) : null;
+      return {
+        ...d,
+        reglages: {
+          appr: ajoute(r.appr, pA, ["unite", "n", "jours", "ordre"], pos),
+          qadim: ajoute(r.qadim, pQ, ["deJuz", "aJuz", "parJour", "jours"], null),
+          jadid: { jours: b.jadid },
+        },
+      };
+    });
+    flash("Programme enregistré");
+    versCalendrier();
+  }
+
+  return (
+    <div className="page">
+      <div>
+        <h1 style={{ fontSize: 22 }}>Mon programme</h1>
+        <p className="muted" style={{ marginTop: 4 }}>Réglez une fois votre apprentissage et vos deux révisions : le calendrier se remplit tout seul.</p>
+      </div>
+
+      <section className="carte c-appr or" aria-labelledby="t-appr">
+        <div className="carte-tete"><p id="t-appr">Apprentissage · nouveau</p><p className="ar" lang="ar">حفظ</p></div>
+        <div className="corps">
+          <div>
+            <p className="lbl">J'apprends par</p>
+            <div className="seg or" role="group" aria-label="Unité d'apprentissage">
+              {[["pages", "Pages"], ["sourate", "Sourate"], ["versets", "Versets"]].map(([v, l]) => (
+                <button key={v} type="button" className={A.unite === v ? "on" : ""} aria-pressed={A.unite === v} onClick={() => setA({ unite: v, n: v === "versets" ? 5 : 1 })}>{l}</button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 8 }}>
+            {A.unite === "pages" ? (
+              <label className="champ">Je commence à la page
+                <select value={A.page} onChange={(e) => setA({ page: Number(e.target.value) })}>{PAGES.map((p) => <option key={p} value={p}>Page {p}</option>)}</select>
+              </label>
+            ) : (
+              <label className="champ" style={{ flex: 1.5 }}>{A.unite === "sourate" ? "Je commence par" : "Sourate en cours"}
+                <select value={A.sourate} onChange={(e) => setA({ sourate: Number(e.target.value), verset: 1 })}>{OPTIONS_SOURATES}</select>
+              </label>
+            )}
+            {A.unite === "versets" ? (
+              <label className="champ">À partir du verset
+                <select value={Math.min(A.verset, totalV)} onChange={(e) => setA({ verset: Number(e.target.value) })}>
+                  {Array.from({ length: totalV }, (_, i) => <option key={i} value={i + 1}>Verset {i + 1}</option>)}
+                </select>
+              </label>
+            ) : null}
+          </div>
+
+          <Pas libelle="Nouveau par jour" valeur={`${A.n} ${motU}`} moins={() => setA({ n: Math.max(1, A.n - 1) })} plus={() => setA({ n: Math.min(maxN, A.n + 1) })}
+            aide={joursA ? `${A.n * joursA} ${A.unite === "pages" ? "pages" : A.unite === "sourate" ? "sourates" : "versets"} par semaine` : "Aucun jour choisi"} />
+
+          <div>
+            <p className="lbl">Ensuite</p>
+            <div className="seg or" role="group" aria-label="Ordre">
+              <button type="button" className={!sens ? "on" : ""} aria-pressed={!sens} onClick={() => setA({ ordre: "croissant" })}>{A.unite === "pages" ? "Pages suivantes" : "Sourate suivante"}</button>
+              <button type="button" className={sens ? "on" : ""} aria-pressed={sens} onClick={() => setA({ ordre: "decroissant" })}>{A.unite === "pages" ? "Pages d'avant" : "Sourate d'avant"}</button>
+            </div>
+            <p className="aide">{A.unite === "pages" ? "" : sens ? "Exemple : An-Nas, puis Al-Falaq, puis Al-Ikhlas…" : "Exemple : Al-Mulk, puis Al-Qalam, puis Al-Haqqah…"}</p>
+          </div>
+
+          <div>
+            <p className="lbl">Jours d'apprentissage</p>
+            <Puces7 valeurs={A.jours} classe="o" onChange={(jours) => setA({ jours })} />
+            <p className="aide">Les jours sans nouveau, vous ne faites que le Jadid et le Qadim. Aucun jour choisi : pas d'apprentissage.</p>
+          </div>
+
+          <button type="button" className="btn-sec" style={{ borderColor: "#EDD9A3", color: "#6B5426", background: "#FFFCF6", display: "flex", justifyContent: "space-between", alignItems: "center" }} onClick={() => setPlanning(true)}>
+            <span>Ajuster jour par jour</span><span aria-hidden="true">›</span>
+          </button>
+        </div>
+      </section>
+
+      <section className="carte c-jadid ble" aria-labelledby="t-jadid">
+        <div className="carte-tete"><p id="t-jadid">Jadid · révision du récent</p><p className="ar" lang="ar">جديد</p></div>
+        <div className="corps">
+          <p className="muted" style={{ color: "#3E5560" }}>Ce que vous avez appris ces derniers jours, à réciter chaque jour pour le fixer avant qu'il passe dans le Qadim.</p>
+          <Pas libelle="Revoir ce que j'ai appris sur" valeur={pluriel(b.jadid, "jour")} moins={() => setB((x) => ({ ...x, jadid: Math.max(1, x.jadid - 1) }))} plus={() => setB((x) => ({ ...x, jadid: Math.min(30, x.jadid + 1) }))} />
+          <p className="encart" style={{ background: "#EDF5FA", color: "#245A75" }}>Au-delà de {pluriel(b.jadid, "jour")}, un passage appris quitte le Jadid. Pensez à l'ajouter à votre Qadim quand il est bien ancré.</p>
+        </div>
+      </section>
+
+      <section className="carte c-qadim" aria-labelledby="t-qadim">
+        <div className="carte-tete"><p id="t-qadim">Qadim · révision</p><p className="ar" lang="ar">قديم</p></div>
+        <div className="corps">
+          <div>
+            <p className="lbl">Ce que je connais déjà</p>
+            <div style={{ display: "flex", gap: 8 }}>
+              <label className="champ">Du
+                <select value={Q.deJuz} onChange={(e) => { const v = Number(e.target.value); setQ({ deJuz: v, aJuz: v && Q.aJuz ? Q.aJuz : v }); }}>
+                  <option value={0}>Aucun</option>{Array.from({ length: 30 }, (_, i) => <option key={i} value={i + 1}>Juz {i + 1}</option>)}
+                </select>
+              </label>
+              <label className="champ">Au
+                <select value={Q.aJuz} onChange={(e) => { const v = Number(e.target.value); setQ({ aJuz: v, deJuz: v && Q.deJuz ? Q.deJuz : v }); }}>
+                  <option value={0}>Aucun</option>{Array.from({ length: 30 }, (_, i) => <option key={i} value={i + 1}>Juz {i + 1}</option>)}
+                </select>
+              </label>
+            </div>
+            <p className="aide">{hizbs.length ? `Soit ${pluriel(hizbs.length, "hizb")} (Hizb ${hizbs[0]} à ${hizbs[hizbs.length - 1]}).` : "Pas de Qadim pour l'instant."}</p>
+          </div>
+          {hizbs.length ? (
+            <>
+              <Pas libelle="Révision par jour" valeur={pluriel(Math.min(Q.parJour, hizbs.length), "hizb")} aide={`Tour complet en ${pluriel(tour, "jour")} de révision`}
+                moins={() => setQ({ parJour: Math.max(1, Q.parJour - 1) })} plus={() => setQ({ parJour: Math.min(hizbs.length, 10, Q.parJour + 1) })} />
+              <div>
+                <p className="lbl">Jours de révision</p>
+                <Puces7 valeurs={Q.jours} classe="v" onChange={(jours) => setQ({ jours })} />
+              </div>
+            </>
+          ) : null}
+        </div>
+      </section>
+
+      <div style={{ background: "#1A3028", borderRadius: 16, padding: 16, color: "#fff" }}>
+        <p style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".1em", textTransform: "uppercase", color: "#C8A96E" }}>Chaque jour, en résumé</p>
+        <p style={{ marginTop: 8, fontSize: 15, lineHeight: 1.45 }}>
+          {joursA ? `Nouveau : ${A.n} ${motU}, ${joursA} jours sur 7. ` : "Pas de nouveau. "}
+          Jadid : les {pluriel(b.jadid, "dernier jour", "derniers jours")}.{" "}
+          {hizbs.length ? `Qadim : ${pluriel(Math.min(Q.parJour, hizbs.length), "hizb")}, ${joursQ} jours sur 7, tour complet en ${pluriel(tour, "jour")} de révision.` : "Pas de Qadim."}
+        </p>
+      </div>
+
+      <button type="button" className="btn-princ" onClick={sauver}>Enregistrer et voir mon calendrier</button>
+      <p className="muted" style={{ textAlign: "center" }}>Les jours déjà passés gardent leur programme.</p>
+    </div>
+  );
+}
+
+// ─── Apprentissage jour par jour ──────────────────────────────────────────────
+function Planning({ data, auj, maj, flash, retour }) {
+  const [ouvert, setOuvert] = useState(null);
+  const [f, setF] = useState(null);
+  const dates = Array.from({ length: 14 }, (_, i) => addDays(auj, i));
+
+  function editer(d) {
+    if (ouvert === d) { setOuvert(null); return; }
+    const it = apprDuJour(data, d) || apprProgramme(data.reglages, d);
+    const base = { type: "versets", sourate: 67, de: 1, a: 5, pageDe: 562, pageA: 562, sourateSeule: 67 };
+    if (it?.type === "versets") Object.assign(base, { type: "versets", sourate: it.sourate, de: it.de, a: it.a });
+    if (it?.type === "pages") Object.assign(base, { type: "pages", pageDe: it.de, pageA: it.a });
+    if (it?.type === "sourate") Object.assign(base, { type: "sourate", sourateSeule: it.liste[0] });
+    setF(base); setOuvert(d);
+  }
+  function ajuster(d, val) {
+    maj((x) => { const a = { ...x.ajustements }; if (val === null) delete a[d]; else a[d] = val; return { ...x, ajustements: a }; });
+    setOuvert(null); flash(val === null ? "Programme rétabli pour ce jour" : "Jour ajusté");
+  }
+  function valider(d) {
+    if (f.type === "pages") ajuster(d, { type: "pages", de: Math.min(f.pageDe, f.pageA), a: Math.max(f.pageDe, f.pageA) });
+    else if (f.type === "sourate") ajuster(d, { type: "sourate", liste: [Number(f.sourateSeule)] });
+    else ajuster(d, { type: "versets", sourate: Number(f.sourate), de: Math.min(f.de, f.a), a: Math.max(f.de, f.a) });
+  }
+  const totalV = f ? VERSETS[f.sourate - 1] : 0;
+
+  return (
+    <div className="page">
+      <div className="nav-row">
+        <button type="button" className="nav-btn" aria-label="Retour au programme" onClick={retour}>‹</button>
+        <div style={{ flex: 1 }}>
+          <p className="nav-titre">Apprentissage jour par jour</p>
+          <p className="nav-sous">Les 14 prochains jours</p>
+        </div>
+      </div>
+      <p className="muted">Le programme a rempli chaque jour. Modifiez un jour pour indiquer exactement les pages, la sourate ou les versets à apprendre. Le Jadid et le Qadim suivent tout seuls.</p>
+      {dates.map((d) => {
+        const it = apprDuJour(data, d);
+        const ajuste = !!data.ajustements[d];
+        const ouv = ouvert === d;
+        return (
+          <div key={d} className="carte or" style={{ borderColor: ouv ? "#C8A96E" : d === auj ? "#1A3028" : "#D6EDE3" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px" }}>
+              <div style={{ width: 44, flexShrink: 0, textAlign: "center" }}>
+                <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: "#4F7A66" }}>{JOURS_COURTS[jourSemaine(d)]}</p>
+                <p style={{ fontSize: 18, fontWeight: 700 }}>{fromIso(d).getDate()}</p>
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                {it && it.type !== "repos" ? (
+                  <>
+                    <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 10, background: "#FDF6EB", color: "#8A6A2E" }}>{it.type === "pages" ? "Pages" : it.type === "sourate" ? "Sourate" : "Versets"}{ajuste ? " · ajusté" : ""}</span>
+                    <p style={{ marginTop: 4, fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{libelleAppr(it)}</p>
+                  </>
+                ) : (
+                  <>
+                    <p style={{ fontSize: 14, fontWeight: 600, color: "#4F7A66" }}>Pas de nouveau{ajuste ? " · ajusté" : ""}</p>
+                    <p style={{ fontSize: 12, color: "#5F7368", marginTop: 2 }}>Jadid et Qadim seulement</p>
+                  </>
+                )}
+              </div>
+              <button type="button" className="btn-sec" style={{ borderColor: "#EDD9A3", color: "#6B5426" }} aria-expanded={ouv} onClick={() => editer(d)}>{ouv ? "Fermer" : it && it.type !== "repos" ? "Modifier" : "Ajouter"}</button>
+            </div>
+            {ouv && f ? (
+              <div style={{ padding: "12px 14px 14px", borderTop: "1px solid #F5EBD6", background: "#FFFCF6", display: "flex", flexDirection: "column", gap: 10 }}>
+                <div className="seg or" role="group" aria-label="Type">
+                  {[["versets", "Versets"], ["pages", "Pages"], ["sourate", "Sourate"]].map(([v, l]) => (
+                    <button key={v} type="button" className={f.type === v ? "on" : ""} aria-pressed={f.type === v} onClick={() => setF({ ...f, type: v })}>{l}</button>
+                  ))}
+                </div>
+                {f.type === "versets" ? (
+                  <>
+                    <label className="champ">Sourate<select value={f.sourate} onChange={(e) => setF({ ...f, sourate: Number(e.target.value), de: 1, a: Math.min(5, VERSETS[Number(e.target.value) - 1]) })}>{OPTIONS_SOURATES}</select></label>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <label className="champ">Du verset<select value={f.de} onChange={(e) => setF({ ...f, de: Number(e.target.value) })}>{Array.from({ length: totalV }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select></label>
+                      <label className="champ">Au verset<select value={f.a} onChange={(e) => setF({ ...f, a: Number(e.target.value) })}>{Array.from({ length: totalV }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select></label>
+                    </div>
+                  </>
+                ) : null}
+                {f.type === "pages" ? (
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <label className="champ">De la page<select value={f.pageDe} onChange={(e) => setF({ ...f, pageDe: Number(e.target.value) })}>{PAGES.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
+                    <label className="champ">À la page<select value={f.pageA} onChange={(e) => setF({ ...f, pageA: Number(e.target.value) })}>{PAGES.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
+                  </div>
+                ) : null}
+                {f.type === "sourate" ? (
+                  <label className="champ">Sourate entière<select value={f.sourateSeule} onChange={(e) => setF({ ...f, sourateSeule: Number(e.target.value) })}>{OPTIONS_SOURATES}</select></label>
+                ) : null}
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" className="btn-princ" style={{ flex: 1, minHeight: 44, fontSize: 14 }} onClick={() => valider(d)}>Valider</button>
+                  <button type="button" className="btn-sec" onClick={() => ajuster(d, { type: "repos" })}>Pas de nouveau</button>
+                  {ajuste ? <button type="button" className="btn-sec" onClick={() => ajuster(d, null)}>Revenir au programme</button> : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ═══ Historique ═══════════════════════════════════════════════════════════════
+function Historique({ data, auj }) {
+  const [periode, setPeriode] = useState("mois");
+  const [ouverte, setOuverte] = useState(0);
+  const s = series(data, auj);
+  const d0 = fromIso(auj);
+  const debut = periode === "mois" ? iso(new Date(d0.getFullYear(), d0.getMonth(), 1)) : addDays(auj, -89);
+  const reg = regularite(data, debut, auj);
+  const pq = derniere(data.reglages.qadim, auj);
+  const hz = hizbsDe(pq);
+  const prochain = (() => { for (let i = 0; i < 30; i++) { const j = journee(data, addDays(auj, i)); if (j.appr) return j.appr; } return null; })();
+  const ancien = Object.entries(ancienSuivi()).sort(([a], [b]) => b.localeCompare(a));
+  const lundi = lundiDe(auj);
+  const semaines = Array.from({ length: 6 }, (_, k) => {
+    const l = addDays(lundi, -7 * k);
+    const jours = Array.from({ length: 7 }, (_, i) => addDays(l, i));
+    let n = 0, t = 0;
+    const st = jours.map((d) => {
+      if (d <= auj) { const j = journee(data, d); n += j.n; t += j.total; }
+      return d > auj ? "" : statut(data, d, auj);
+    });
+    const r = regularite(data, l, jours[6] > auj ? auj : jours[6]);
+    return { l, jours, st, pct: t ? Math.round((n / t) * 100) : null, r };
+  }).filter((w, k) => k === 0 || w.pct !== null);
+  const ets = etapes(data).slice(0, 8);
+  const r3 = (x) => (x[1] ? `${x[0]} / ${x[1]} ${x[1] > 1 ? "jours" : "jour"} · ${Math.round((x[0] / x[1]) * 100)} %` : "rien de prévu");
+
+  return (
+    <div className="page">
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+        <div className="stat" style={{ background: "#1A3028", color: "#fff" }}>
+          <b style={{ color: "#C8A96E" }}>Série en cours</b>
+          <p className="gros">{s.enCours.n} <span>{s.enCours.n > 1 ? "jours" : "jour"}</span></p>
+          <p style={{ fontSize: 12, color: "#B8DECA", marginTop: 6 }}>{s.enCours.n ? `Tout fait chaque jour depuis le ${dateCourte(s.enCours.de)}` : "Complétez une journée pour la lancer"}</p>
+        </div>
+        <div className="stat" style={{ background: "#fff", border: "1.5px solid #D6EDE3" }}>
+          <b style={{ color: "#4F7A66" }}>Meilleure série</b>
+          <p className="gros">{s.meilleure.n} <span>{s.meilleure.n > 1 ? "jours" : "jour"}</span></p>
+          <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>{s.meilleure.n ? `Du ${dateCourte(s.meilleure.de)} au ${dateCourte(s.meilleure.a)}` : "Pas encore de série"}</p>
+        </div>
+      </div>
+
+      <section className="carte" style={{ padding: 16 }} aria-labelledby="t-memo">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+          <h2 id="t-memo" className="titre-sec">Ma mémorisation</h2>
+          <p lang="ar" style={{ fontFamily: "Amiri, serif", fontSize: 16, color: "#8A6A2E" }}>حفظ</p>
+        </div>
+        <p style={{ marginTop: 10, fontSize: 26, fontWeight: 700 }}>{pluriel(hz.length, "hizb")} <span style={{ fontSize: 15, fontWeight: 600, color: "#4F7A66" }}>dans le Qadim</span></p>
+        <div className="barre" style={{ marginTop: 10, height: 10 }} role="img" aria-label={`${hz.length} hizbs sur 60`}><div style={{ width: `${(hz.length / 60) * 100}%`, background: "#3D7A5E" }} /></div>
+        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 12, color: "#4F7A66" }}>
+          <span>{hz.length ? `Juz ${Math.min(pq.deJuz, pq.aJuz)} à ${Math.max(pq.deJuz, pq.aJuz)}` : "Aucun Juz réglé"}</span><span>{Math.round((hz.length / 60) * 100)} % du Coran</span>
+        </div>
+        {prochain ? <p className="encart" style={{ marginTop: 12, background: "#FDF6EB", color: "#6B5426" }}>En cours : {libelleAppr(prochain)}.</p> : null}
+      </section>
+
+      <section className="carte" style={{ padding: 16 }} aria-labelledby="t-reg">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+          <h2 id="t-reg" className="titre-sec">Régularité</h2>
+          <div className="seg" style={{ background: "#EBF7F1", padding: 3 }} role="group" aria-label="Période">
+            {[["mois", "Ce mois"], ["trois", "3 mois"]].map(([v, l]) => (
+              <button key={v} type="button" className={periode === v ? "on" : ""} style={{ minHeight: 34, padding: "0 10px", fontSize: 12 }} aria-pressed={periode === v} onClick={() => setPeriode(v)}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 14 }}>
+          {[["Nouveau", reg.appr, "#C8A96E"], ["Jadid", reg.jadid, "#2F6F8F"], ["Qadim", reg.qadim, "#3D7A5E"]].map(([nom, x, c]) => (
+            <div key={nom}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span style={{ fontWeight: 600 }}>{nom}</span><span style={{ color: "#4F7A66" }}>{r3(x)}</span></div>
+              <div className="barre" style={{ marginTop: 6 }}><div style={{ width: `${x[1] ? (x[0] / x[1]) * 100 : 0}%`, background: c }} /></div>
+            </div>
           ))}
         </div>
+      </section>
 
-        {/* ════ SEMAINE ════ */}
-        {tab==="semaine" && (<>
-          <div className="week-strip">
-            {DAYS_SHORT.map((d,i)=>{
-              const items = schedule[i]||[];
-              const { total, done: nDone } = dayProgress(items, itemDone[i]||[]);
-              const hasC = total>0;
-              const isFullyDone = hasC && nDone===total;
-              const isPartial = hasC && nDone>0 && nDone<total;
-              const isToday=i===todayIdx();
-              const isSel=i===selectedDay;
-              return (
-                <div className="day-pill" key={i}>
-                  <span className="dp-label">{d}</span>
-                  <button
-                    className={["dp-btn",hasC?"has-content":"",isFullyDone?"done":"",isPartial?"partial":"",isToday?"today-ring":"",isSel&&!isFullyDone?"selected-ring":""].filter(Boolean).join(" ")}
-                    onClick={()=>setSelectedDay(i)}
-                  >{isFullyDone?"✓":hasC?`${nDone}/${total}`:""}</button>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="loop-wrap">
-            <div className="loop-header">
-              <span className="loop-title">Boucle de la semaine</span>
-              <span className="loop-fraction">{totalValidated} / {totalPlanned||0}</span>
-            </div>
-            <div className="loop-track">
-              <div className="loop-fill" style={{width:`${totalPlanned?(totalValidated/totalPlanned)*100:0}%`}}/>
-            </div>
-          </div>
-
-          <div className="day-detail">
-            <div className="dd-head">
-              <span className="dd-dayname">{DAYS[selectedDay]}</span>
-              {(schedule[selectedDay]||[]).length>0 && (
-                <span style={{fontSize:11,fontWeight:700,color:"#6AAF8B"}}>
-                  {dayProgress(schedule[selectedDay]||[], itemDone[selectedDay]||[]).done} / {dayProgress(schedule[selectedDay]||[], itemDone[selectedDay]||[]).total} validés
-                </span>
-              )}
-            </div>
-            {(schedule[selectedDay]||[]).length===0?(
-              <div className="empty-day">Aucune révision assignée — ajoutez ci-dessous.</div>
-            ):(
-              <div className="assigned-list">
-                {(schedule[selectedDay]||[]).map(item=>{
-                  const isDone = (itemDone[selectedDay]||[]).includes(item.id);
-                  return (
-                    <div className={`assigned-item${isDone?" item-done":""}`} key={item.id}>
-                      <button className={`item-check${isDone?" checked":""}`} onClick={()=>toggleItemDone(selectedDay,item.id)}>
-                        {isDone?"✓":""}
-                      </button>
-                      <div style={{flex:1}}>
-                        <div style={{display:"flex",alignItems:"center",gap:8}}>
-                          <span className="ai-label">{getItemLabel(item)}</span>
-                          <span className={`ai-badge ${item.type}`}>{item.type==="hizb"?"Hizb":"Sourate"}</span>
-                        </div>
-                        <div className="ai-sub">{getItemSub(item)}</div>
-                      </div>
-                      <button className="ai-del" onClick={()=>removeFromDay(selectedDay,item.id)}>×</button>
-                    </div>
-                  );
-                })}
+      <section style={{ display: "flex", flexDirection: "column", gap: 8 }} aria-labelledby="t-sem">
+        <h2 id="t-sem" className="titre-sec" style={{ marginTop: 4 }}>Semaines</h2>
+        {semaines.map((w, k) => (
+          <div key={w.l} className="carte">
+            <button type="button" aria-expanded={ouverte === k} onClick={() => setOuverte(ouverte === k ? -1 : k)} style={{ width: "100%", minHeight: 60, display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", background: "none", border: "none", textAlign: "left" }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "block", fontSize: 14, fontWeight: 600 }}>{fromIso(w.l).getDate()} – {dateCourte(w.jours[6])}{k === 0 ? " · en cours" : ""}</span>
+                <span style={{ display: "flex", gap: 4, marginTop: 6 }}>{w.st.map((x, i) => <span key={i} className={`carre ${x === "aFaire" ? "" : x}`} />)}</span>
+              </span>
+              <span style={{ fontSize: 15, fontWeight: 700 }}>{w.pct === null ? "–" : `${w.pct} %`}</span>
+              <span aria-hidden="true" style={{ fontSize: 20, color: "#4F7A66", transform: `rotate(${ouverte === k ? 90 : 0}deg)` }}>›</span>
+            </button>
+            {ouverte === k ? (
+              <div style={{ padding: "4px 14px 14px", display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid #EBF7F1", fontSize: 13 }}>
+                <p style={{ marginTop: 8 }}><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: "#C8A96E", marginRight: 8 }} /><strong>Nouveau</strong> · {r3(w.r.appr)}</p>
+                <p><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: "#2F6F8F", marginRight: 8 }} /><strong>Jadid</strong> · {r3(w.r.jadid)}</p>
+                <p><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: "#3D7A5E", marginRight: 8 }} /><strong>Qadim</strong> · {r3(w.r.qadim)}</p>
               </div>
-            )}
-            <div className="add-row">
-              <div className="add-type-toggle">
-                <button className={`att-btn${addType==="hizb"?" on":""}`} onClick={()=>switchType("hizb")}>Hizb</button>
-                <button className={`att-btn${addType==="sourate"?" on":""}`} onClick={()=>switchType("sourate")}>Sourate</button>
-              </div>
-              <select className="add-select" value={addVal} onChange={e=>setAddVal(e.target.value)}>
-                {options.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-              <button className="add-confirm" onClick={()=>addToDay(selectedDay)}>+</button>
-            </div>
+            ) : null}
           </div>
-        </>)}
+        ))}
+        <div className="legende" style={{ marginTop: 2 }}>
+          <span><span className="carre fait" style={{ width: 12, height: 12 }} />Tout fait</span>
+          <span><span className="carre partiel" style={{ width: 12, height: 12 }} />En partie</span>
+          <span><span className="carre manque" style={{ width: 12, height: 12 }} />Manqué</span>
+        </div>
+      </section>
 
-        {/* ════ PROGRAMME ════ */}
-        {tab==="programme" && (
-          <div className="prog-view">
+      <section className="carte" style={{ padding: 16 }} aria-labelledby="t-etapes">
+        <h2 id="t-etapes" className="titre-sec" style={{ marginBottom: 12 }}>Étapes franchies</h2>
+        {ets.length ? (
+          <ol style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 14 }}>
+            {ets.map((e, i) => (
+              <li key={i} style={{ display: "flex", gap: 12 }}>
+                <span style={{ width: 10, height: 10, marginTop: 5, borderRadius: "50%", background: e.type === "qadim" ? "#3D7A5E" : "#C8A96E", flexShrink: 0 }} />
+                <span><span style={{ display: "block", fontSize: 14, fontWeight: 600 }}>{e.texte}</span><span style={{ fontSize: 12, color: "#4F7A66" }}>{dateLongue(e.date)}</span></span>
+              </li>
+            ))}
+          </ol>
+        ) : <p className="muted">Une sourate terminée ou un tour complet du Qadim apparaîtra ici.</p>}
+      </section>
 
-            {/* Loop progress circle */}
-            <div className="circle-card">
-              <div className="circle-title">Ma boucle personnelle</div>
-              {totalLoopUnits === 0 ? (
-                <div style={{textAlign:"center",padding:"20px 0",color:"#B8DECA",fontSize:13,fontStyle:"italic",lineHeight:1.6}}>
-                  Assigne des hizbs ou sourates<br/>dans l'onglet Semaine pour<br/>voir ta boucle apparaître ici.
-                </div>
-              ) : (
-                <>
-                  <div className="circle-wrap">
-                    <svg viewBox="0 0 160 160" width="160" height="160">
-                      <circle cx="80" cy="80" r="68" fill="none" stroke="#EBF7F1" strokeWidth="12"/>
-                      {souratePlanned > 0 && <circle cx="80" cy="80" r="50" fill="none" stroke="#FDF6EB" strokeWidth="12"/>}
-                      {hizbPlanned > 0 && (
-                        <circle cx="80" cy="80" r="68" fill="none" stroke="#3D7A5E" strokeWidth="12"
-                          strokeDasharray={`${2*Math.PI*68}`}
-                          strokeDashoffset={`${2*Math.PI*68*(1-hizbPercent/100)}`}
-                          strokeLinecap="round" transform="rotate(-90 80 80)"
-                          style={{transition:"stroke-dashoffset .6s cubic-bezier(.4,0,.2,1)"}}
-                        />
-                      )}
-                      {souratePlanned > 0 && (
-                        <circle cx="80" cy="80" r="50" fill="none" stroke="#C8A96E" strokeWidth="12"
-                          strokeDasharray={`${2*Math.PI*50}`}
-                          strokeDashoffset={`${2*Math.PI*50*(1-souratePercent/100)}`}
-                          strokeLinecap="round" transform="rotate(-90 80 80)"
-                          style={{transition:"stroke-dashoffset .6s cubic-bezier(.4,0,.2,1)"}}
-                        />
-                      )}
-                    </svg>
-                    <div className="circle-center">
-                      <span className="circle-pct">{loopPercent}%</span>
-                      <span className="circle-sub">{validatedCount} / {totalLoopUnits}</span>
-                    </div>
-                  </div>
-                  <div className="circle-legend">
-                    {hizbPlanned > 0 && (
-                      <span className="circle-legend-item">
-                        <span className="dot hizb"/>Hizbs · {hizbValidatedCount}/{hizbPlanned}
-                      </span>
-                    )}
-                    {souratePlanned > 0 && (
-                      <span className="circle-legend-item">
-                        <span className="dot sourate"/>Sourates · {sourateValidatedCount}/{souratePlanned}
-                      </span>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="sec-label">Programme jour par jour</div>
-            {DAYS.map((day,i)=>{
-              const items=schedule[i]||[];
-              const { total, done: nDone } = dayProgress(items, itemDone[i]||[]);
-              return (
-                <div className="dpb-block" key={i}>
-                  <div className="dpb-label">
-                    {day}
-                    {total>0&&<span className={`dpb-done-tag${nDone===total?"":" partial"}`}>{nDone}/{total}</span>}
-                    <span className="line"/>
-                  </div>
-                  {items.length===0?<span className="dpb-empty">Aucune révision planifiée</span>:(
-                    <div className="dpb-pills">
-                      {items.map(item=>{
-                        const isDone=(itemDone[i]||[]).includes(item.id);
-                        return (
-                          <span key={item.id} className={`dpb-pill ${item.type}${isDone?" pill-done":""}`}>
-                            {isDone&&"✓ "}{getItemLabel(item)}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
+      {ancien.length ? (
+        <section className="carte" style={{ padding: 16 }} aria-labelledby="t-ancien">
+          <h2 id="t-ancien" className="titre-sec">Ancien suivi</h2>
+          <p className="muted" style={{ marginTop: 4 }}>Vos semaines d'avant la mise à jour, conservées.</p>
+          <ul style={{ listStyle: "none", marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+            {ancien.slice(0, 12).map(([k, w]) => {
+              const sch = w.schedule || {}, fait = w.itemDone || {};
+              const tot = Object.values(sch).flat().length;
+              const ok = Object.entries(sch).reduce((n, [d, l]) => n + (l || []).filter((it) => (fait[d] || []).includes(it.id)).length, 0);
+              return <li key={k} style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span>Semaine {k.split("-W")[1]} · {k.split("-W")[0]}</span><span style={{ color: "#4F7A66" }}>{ok} / {tot} validées</span></li>;
             })}
-          </div>
-        )}
-
-        {/* ════ HISTORIQUE ════ */}
-        {tab==="historique" && (
-          <div className="hist-view">
-            {allWeeks.length===0?(
-              <div className="hist-empty">
-                Aucun historique pour l'instant.<br/>
-                Commence à valider tes révisions pour voir l'historique apparaître ici.
-              </div>
-            ):allWeeks.map(([wk, wd])=>{
-              const isCurrent = wk===weekKey;
-              const complete = isWeekComplete(wd);
-              const sch = wd.schedule||{};
-              const id = wd.itemDone||{};
-              const planned = DAYS.map((_,i)=>(sch[i]?.length||0)>0);
-              const dayFull = DAYS.map((_,i)=>{
-                const items = sch[i]||[];
-                if (items.length===0) return false;
-                return items.every(it=>(id[i]||[]).includes(it.id));
-              });
-              const totalItems = Object.values(sch).flat().length;
-              const totalDone = Object.entries(sch).reduce((acc,[day,items])=>acc+(items||[]).filter(it=>(id[day]||[]).includes(it.id)).length,0);
-              const badge = isCurrent?"current":complete?"complete":"partial";
-              const badgeLabel = isCurrent?"En cours":complete?"Complète":"Partielle";
-              return (
-                <div className="hist-week" key={wk}>
-                  <div className="hist-week-head">
-                    <div>
-                      <div className="hist-week-label">{isCurrent?"Cette semaine":weekLabel(wk)}</div>
-                      <div style={{fontSize:11,color:"#B8DECA",marginTop:2}}>
-                        {totalDone} / {totalItems} révisions validées
-                      </div>
-                    </div>
-                    <span className={`hist-week-badge ${badge}`}>{badgeLabel}</span>
-                  </div>
-                  <div className="hist-dots">
-                    {DAYS_SHORT.map((d,i)=>(
-                      <div key={i} className={["hist-dot",dayFull[i]?"done":"",i===todayIdx()&&isCurrent?"today":""].filter(Boolean).join(" ")}>
-                        {d[0]}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-      <div className={`toast${toast.on?" on":""}`}>{toast.msg}</div>
-    </>
+          </ul>
+        </section>
+      ) : null}
+    </div>
   );
 }
