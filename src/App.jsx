@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { SOURATES, VERSETS, nomSourate } from "./quran.js";
+import { phraseDuJour } from "./phrases.js";
 import {
   aujourdhui, addDays, jourSemaine, lundiDe, fromIso, iso, dateLongue, dateCourte,
   JOURS, JOURS_COURTS, MOIS, REGLAGES_VIDES, journee, statut, libelleAppr, sousAppr,
@@ -20,8 +21,7 @@ function charger() {
     reglages: d.reglages || REGLAGES_VIDES,
     ajustements: d.ajustements || {},
     faits: d.faits || {},
-    notifEnabled: d.notifEnabled ?? ancien.notifEnabled ?? false,
-    notifTime: d.notifTime || ancien.notifTime || "08:00",
+    rappels: d.rappels || { actif: false, matin: d.notifTime || ancien.notifTime || "08:00", soir: "" },
   };
 }
 function enregistrer(d) { try { localStorage.setItem(CLE, JSON.stringify(d)); } catch { /* stockage plein ou bloqué */ } }
@@ -46,15 +46,52 @@ function WirdiLogo({ size = 36 }) {
   );
 }
 
-// ─── Notifications ────────────────────────────────────────────────────────────
-async function demanderNotif() {
-  if (!("Notification" in window)) return "unsupported";
-  if (Notification.permission !== "default") return Notification.permission;
-  return Notification.requestPermission();
+// ─── Rappels (notifications push) ────────────────────────────────────────────
+// Le téléphone s'abonne auprès du service /api ; le service envoie le rappel à
+// l'heure choisie, même appli fermée, avec le programme du jour et une phrase.
+const pushDispo = () => typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const iosHorsEcran = () => /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone && !window.matchMedia("(display-mode: standalone)").matches;
+
+function b64VersOctets(b64) {
+  const p = "=".repeat((4 - (b64.length % 4)) % 4);
+  const s = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
 }
-function notifTest() {
-  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-  new Notification("WirdiApp", { body: "N'oublie pas ta séance de révision aujourd'hui.", icon: "/icon-192.png" });
+
+async function abonnementPush(creer) {
+  const reg = await navigator.serviceWorker.register("/sw.js");
+  await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub && creer) {
+    const r = await fetch("/api/cle", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status === 503 ? "service" : "cle");
+    const { publicKey } = await r.json();
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64VersOctets(publicKey) });
+  }
+  return sub;
+}
+
+/** Le programme des 14 prochains jours, en une ligne par jour, pour le rappel. */
+function resumeJours(data) {
+  const jours = {}, auj = aujourdhui();
+  for (let k = 0; k < 14; k++) {
+    const d = addDays(auj, k), j = journee(data, d), parts = [];
+    if (j.appr) parts.push(libelleAppr(j.appr));
+    if (j.clesJadid.length) parts.push("Jadid" + (j.jadid ? ` ${court(j.jadid.libelle)}` : "") + (j.plus.length ? ` + ${j.plus.length}` : ""));
+    if (j.qadim.hizbs.length) parts.push("Qadim " + j.qadim.hizbs.map((h) => h.libelle.replace(" en entier", "")).join(", "));
+    if (parts.length) jours[d] = parts.join(" · ");
+  }
+  return jours;
+}
+
+async function envoyerAbonnement(data, sub) {
+  const r = data.rappels;
+  const rappels = [{ heure: r.matin, type: "matin" }].concat(r.soir ? [{ heure: r.soir, type: "soir" }] : []);
+  const res = await fetch("/api/abonner", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ abonnement: sub.toJSON(), rappels, fuseau: Intl.DateTimeFormat().resolvedOptions().timeZone, jours: resumeJours(data) }),
+  });
+  if (!res.ok) throw new Error(res.status === 503 ? "service" : "abonner");
 }
 
 // ─── Mise à jour automatique ──────────────────────────────────────────────────
@@ -274,6 +311,16 @@ export default function App() {
   }, []);
   useMiseAJour(flash);
 
+  // Rappels actifs : on renvoie le programme des prochains jours au service
+  // à l'ouverture et à chaque changement de réglage.
+  useEffect(() => {
+    if (!data.rappels.actif || !pushDispo() || Notification.permission !== "granted") return;
+    const t = setTimeout(() => {
+      abonnementPush(false).then((sub) => (sub ? envoyerAbonnement(data, sub) : null)).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [data.reglages, data.ajustements, data.rappels]);
+
   function maj(fn) {
     setData((prev) => { const next = fn(prev); enregistrer(next); return next; });
   }
@@ -312,7 +359,7 @@ export default function App() {
             <p className="hdr-brand">Wirdi<span>App</span></p>
             <p className="hdr-sub" lang="ar">مراجعة القرآن الكريم</p>
           </div>
-          <button type="button" className={`hdr-notif${data.notifEnabled ? " on" : ""}`} aria-label="Rappel quotidien" aria-expanded={notifOuvert} onClick={() => setNotifOuvert((v) => !v)}>
+          <button type="button" className={`hdr-notif${data.rappels.actif ? " on" : ""}`} aria-label="Rappels" aria-expanded={notifOuvert} onClick={() => setNotifOuvert((v) => !v)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
           </button>
         </header>
@@ -334,28 +381,66 @@ export default function App() {
   );
 }
 
-// ─── Rappel quotidien ─────────────────────────────────────────────────────────
+// ─── Rappels ──────────────────────────────────────────────────────────────────
 function PanneauNotif({ data, maj, flash, fermer }) {
-  const [perm, setPerm] = useState(typeof Notification !== "undefined" ? Notification.permission : "unsupported");
-  const [heure, setHeure] = useState(data.notifTime);
-  const etat = { granted: "Activées", denied: "Refusées : à changer dans les réglages du téléphone", default: "Pas encore activées", unsupported: "Pas disponibles sur ce navigateur" };
+  const [r, setR] = useState(data.rappels);
+  const [etat, setEtat] = useState("");
+  const [enCours, setEnCours] = useState(false);
+  const perm = pushDispo() ? Notification.permission : "unsupported";
+
+  async function activer() {
+    setEnCours(true); setEtat("");
+    try {
+      const p = await Notification.requestPermission();
+      if (p !== "granted") { setEtat("Les notifications sont refusées. Autorisez-les pour WirdiApp dans les réglages du téléphone."); return; }
+      const sub = await abonnementPush(true);
+      const next = { ...data, rappels: { ...r, actif: true } };
+      await envoyerAbonnement(next, sub);
+      maj(() => next);
+      flash("Rappels activés"); fermer();
+    } catch (e) {
+      setEtat(e.message === "service" ? "Le service de rappels n'est pas encore activé sur Vercel." : "Impossible d'activer les rappels pour l'instant. Réessayez plus tard.");
+    } finally { setEnCours(false); }
+  }
+  async function desactiver() {
+    setEnCours(true);
+    try {
+      const sub = await abonnementPush(false);
+      if (sub) {
+        await fetch("/api/abonner", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ abonnement: sub.toJSON() }) }).catch(() => {});
+        await sub.unsubscribe();
+      }
+    } catch { /* rien à faire */ }
+    maj((d) => ({ ...d, rappels: { ...r, actif: false } }));
+    setEnCours(false); flash("Rappels désactivés"); fermer();
+  }
+  async function tester() {
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    const ph = phraseDuJour(aujourdhui());
+    const prog = resumeJours(data)[aujourdhui()];
+    reg.showNotification("WirdiApp · Ton wird du jour", { body: `${prog ? `Aujourd'hui : ${prog}` : "C'est l'heure de ton wird."}\n« ${ph.texte} » (${ph.source})`, icon: "/icon-192.png", tag: "wirdi-test" });
+  }
+
+  if (perm === "unsupported" || iosHorsEcran()) {
+    return (
+      <div className="notif-panel">
+        <p className="titre-sec">Rappels</p>
+        <p className="muted">{iosHorsEcran() ? "Sur iPhone, les rappels marchent quand WirdiApp est ajoutée à l'écran d'accueil : dans Safari, touchez Partager, puis « Sur l'écran d'accueil », et ouvrez l'app depuis son icône." : "Ce navigateur ne reçoit pas de notifications."}</p>
+      </div>
+    );
+  }
   return (
     <div className="notif-panel">
-      <p className="titre-sec">Rappel quotidien</p>
-      <p className="muted">{etat[perm] || perm}</p>
-      {perm === "granted" ? (
-        <>
-          <label className="champ">Heure du rappel<input type="time" value={heure} onChange={(e) => setHeure(e.target.value)} /></label>
-          <button type="button" className="btn-princ" onClick={() => { maj((d) => ({ ...d, notifTime: heure, notifEnabled: true })); flash("Heure de rappel enregistrée"); fermer(); }}>Enregistrer l'heure</button>
-          <button type="button" className="btn-sec" onClick={notifTest}>Tester la notification</button>
-        </>
-      ) : null}
-      {perm === "default" ? (
-        <button type="button" className="btn-princ" onClick={async () => {
-          const r = await demanderNotif(); setPerm(r);
-          if (r === "granted") { maj((d) => ({ ...d, notifEnabled: true })); notifTest(); flash("Notifications activées"); }
-        }}>Activer les notifications</button>
-      ) : null}
+      <p className="titre-sec">Rappels</p>
+      <p className="muted">Une notification à l'heure choisie, même appli fermée, avec ce que vous avez à faire et une phrase pour vous encourager.</p>
+      <label className="champ">Rappel du matin<input type="time" value={r.matin} onChange={(e) => setR({ ...r, matin: e.target.value })} /></label>
+      <label className="champ">Bilan du soir (facultatif)<input type="time" value={r.soir} onChange={(e) => setR({ ...r, soir: e.target.value })} /></label>
+      {r.soir ? <button type="button" className="btn-sec" onClick={() => setR({ ...r, soir: "" })}>Pas de bilan du soir</button> : null}
+      {etat ? <p className="encart" style={{ background: "#FFF4E5", color: "#7A4B00" }}>{etat}</p> : null}
+      <button type="button" className="btn-princ" disabled={enCours} onClick={activer}>{data.rappels.actif ? "Enregistrer les heures" : "Activer les rappels"}</button>
+      {perm === "granted" ? <button type="button" className="btn-sec" onClick={tester}>Voir un exemple de rappel</button> : null}
+      {data.rappels.actif ? <button type="button" className="btn-sec" disabled={enCours} onClick={desactiver}>Désactiver les rappels</button> : null}
     </div>
   );
 }
@@ -409,6 +494,13 @@ function VueJour({ data, auj, date, setDate, basculer }) {
         </button>
         <button type="button" className="nav-btn" aria-label="Jour suivant" onClick={() => setDate(addDays(date, 1))}>›</button>
       </div>
+
+      {(() => { const ph = phraseDuJour(date); return (
+        <figure style={{ background: "#1A3028", borderRadius: 16, padding: "14px 16px", color: "#fff" }}>
+          <blockquote style={{ fontSize: 15, lineHeight: 1.45 }}>« {ph.texte} »</blockquote>
+          <figcaption style={{ marginTop: 6, fontSize: 12, color: "#C8A96E" }}>{ph.source}</figcaption>
+        </figure>
+      ); })()}
 
       <div className="resume-jour">
         <svg width="56" height="56" viewBox="0 0 56 56" role="img" aria-label={`${j.n} sur ${j.total} faits`}>
