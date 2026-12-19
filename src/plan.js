@@ -171,10 +171,24 @@ function joursDeRevision(p, de, a) { // nombre de jours de révision dans [de, a
   return total;
 }
 
-/** Les hizbs du Qadim d'une date (liste de numéros), et si le tour se termine. */
+/** Une révision ajoutée à la main : sourate, hizb ou pages. */
+export function portionPlus(x, prefixe) {
+  if (x.type === "hizb") return { libelle: `Hizb ${x.h}`, sous: `${prefixe} · Juz ${HIZBS[x.h - 1].juz}` };
+  if (x.type === "pages") return { libelle: x.de === x.a ? `Page ${x.de}` : `Pages ${x.de} à ${x.a}`, sous: `${prefixe} · ${nomSourate(sourateDePage(x.de))}` };
+  return { libelle: `${nomSourate(x.s)} en entier`, sous: `${prefixe} · sourate n° ${x.s}` };
+}
+
+/** Tout ce qui tourne dans le Qadim : les hizbs des Juz connus, puis les ajouts. */
+export function portionsQadim(p) {
+  const l = hizbsDe(p).map((h) => ({ libelle: `Hizb ${h}`, sous: sousHizb(h) }));
+  for (const x of p?.plus || []) l.push(portionPlus(x, "En plus"));
+  return l;
+}
+
+/** Les portions du Qadim d'une date, et si le tour se termine. */
 export function qadimDuJour(data, date) {
   const p = periodeAu(data.reglages.qadim, date);
-  const tous = hizbsDe(p);
+  const tous = portionsQadim(p);
   if (!tous.length || !p.jours[jourSemaine(date)]) return { hizbs: [], finTour: false };
   const par = Math.max(1, Math.min(p.parJour, tous.length));
   const idx = joursDeRevision(p, p.date, date);
@@ -182,6 +196,11 @@ export function qadimDuJour(data, date) {
   const hizbs = [];
   for (let i = 0; i < par; i++) hizbs.push(tous[(debut + i) % tous.length]);
   return { hizbs, finTour: hizbs.includes(tous[tous.length - 1]) };
+}
+
+/** Ce que la personne révise en plus dans le Jadid : sourates, hizbs, pages. */
+export function jadidEnPlus(reglages) {
+  return (reglages.jadid?.plus || []).map((x, i) => ({ cle: "x" + i, ...portionPlus(x, "En plus") }));
 }
 
 export const sousHizb = (h) => `Juz ${HIZBS[h - 1].juz} · ${h % 2 ? "1re" : "2e"} moitié`;
@@ -193,13 +212,17 @@ export function journee(data, date) {
   const appr = a && a.type !== "repos" ? a : null;
   const jadid = jadidDuJour(data, date);
   const q = qadimDuJour(data, date);
+  // Le Jadid "en plus" ne compte qu'à partir du moment où un programme existe.
+  const actif = periodeAu(data.reglages.appr, date) || periodeAu(data.reglages.qadim, date);
+  const plus = actif ? jadidEnPlus(data.reglages) : [];
   const cles = [];
   if (appr) cles.push("a");
   if (jadid) cles.push("j");
+  plus.forEach((x) => cles.push(x.cle));
   q.hizbs.forEach((_, i) => cles.push("q" + i));
   const fait = data.faits?.[date] || {};
   const n = cles.filter((k) => fait[k]).length;
-  return { date, appr, repos: a?.type === "repos" || (!appr && periodeAu(data.reglages.appr, date) != null), jadid, qadim: q, cles, n, total: cles.length };
+  return { date, appr, plus, clesJadid: (jadid ? ["j"] : []).concat(plus.map((x) => x.cle)), repos: a?.type === "repos" || (!appr && periodeAu(data.reglages.appr, date) != null), jadid, qadim: q, cles, n, total: cles.length };
 }
 
 /** "fait", "partiel", "manque" (jour passé sans rien), "vide" (rien de prévu), "aVenir". */
@@ -235,7 +258,7 @@ export function regularite(data, de, a) {
   for (let d = de; d <= a; d = addDays(d, 1)) {
     const j = journee(data, d), f = data.faits?.[d] || {};
     if (j.appr) { r.appr[1]++; if (f.a) r.appr[0]++; }
-    if (j.jadid) { r.jadid[1]++; if (f.j) r.jadid[0]++; }
+    if (j.clesJadid.length) { r.jadid[1]++; if (j.clesJadid.every((k) => f[k])) r.jadid[0]++; }
     if (j.qadim.hizbs.length) { r.qadim[1]++; if (j.qadim.hizbs.every((_, i) => f["q" + i])) r.qadim[0]++; }
   }
   return r;

@@ -3,7 +3,7 @@ import { SOURATES, VERSETS, nomSourate } from "./quran.js";
 import {
   aujourdhui, addDays, jourSemaine, lundiDe, fromIso, iso, dateLongue, dateCourte,
   JOURS, JOURS_COURTS, MOIS, REGLAGES_VIDES, journee, statut, libelleAppr, sousAppr,
-  sousHizb, sourateTerminee, qadimDuJour, apprDuJour, apprProgramme, positionAu, hizbsDe,
+  sourateTerminee, apprDuJour, apprProgramme, positionAu, hizbsDe, portionsQadim,
   series, regularite, etapes,
 } from "./plan.js";
 
@@ -434,15 +434,17 @@ function VueJour({ data, auj, date, setDate, basculer }) {
         <div className="carte-tete"><p>Jadid · révision du récent</p><p className="ar" lang="ar">جديد</p></div>
         {j.jadid ? (
           <Ligne fait={!!f.j} couleur="#2F6F8F" titre={j.jadid.libelle} sous={j.jadid.sous} onClick={() => basculer(date, ["j"])} />
-        ) : (
-          <p className="vide-txt">Rien d'appris ces derniers jours.</p>
-        )}
+        ) : null}
+        {j.plus.map((x) => (
+          <Ligne key={x.cle} fait={!!f[x.cle]} couleur="#2F6F8F" titre={x.libelle} sous={x.sous} onClick={() => basculer(date, [x.cle])} />
+        ))}
+        {!j.jadid && !j.plus.length ? <p className="vide-txt">Rien d'appris ces derniers jours.</p> : null}
       </section>
 
       <section className="carte c-qadim" aria-label="Qadim">
         <div className="carte-tete"><p>Qadim · révision</p><p className="ar" lang="ar">قديم</p></div>
         {j.qadim.hizbs.length ? j.qadim.hizbs.map((h, i) => (
-          <Ligne key={i} fait={!!f["q" + i]} couleur="#3D7A5E" titre={`Hizb ${h}`} sous={sousHizb(h)} onClick={() => basculer(date, ["q" + i])} />
+          <Ligne key={i} fait={!!f["q" + i]} couleur="#3D7A5E" titre={h.libelle} sous={h.sous} onClick={() => basculer(date, ["q" + i])} />
         )) : (
           <p className="vide-txt">{data.reglages.qadim.length ? "Pas de Qadim ce jour-là." : "Aucun Qadim réglé."}</p>
         )}
@@ -483,11 +485,13 @@ function VueSemaine({ data, auj, date, setDate, basculer, ouvrir }) {
                 <span className="puce off"><span className="tx">Nouveau · pas ce jour-là</span></span>
               ) : null}
               {!j.total && !j.repos ? <span className="puce off"><span className="tx">Rien de prévu</span></span> : null}
-              {j.jadid ? (
-                <button type="button" className={`puce j${f.j ? " on" : ""}`} aria-pressed={!!f.j} onClick={() => basculer(d, ["j"])}><span className="pc" /><span className="tx">Jadid · {court(j.jadid.libelle)}</span></button>
-              ) : null}
+              {j.clesJadid.length ? (() => {
+                const on = j.clesJadid.every((k) => f[k]);
+                const tx = j.jadid ? court(j.jadid.libelle) + (j.plus.length ? ` + ${j.plus.length}` : "") : pluriel(j.plus.length, "révision") + " en plus";
+                return <button type="button" className={`puce j${on ? " on" : ""}`} aria-pressed={on} onClick={() => basculer(d, j.clesJadid)}><span className="pc" /><span className="tx">Jadid · {tx}</span></button>;
+              })() : null}
               {qCles.length ? (
-                <button type="button" className={`puce q${qOn ? " on" : ""}`} aria-pressed={qOn} onClick={() => basculer(d, qCles)}><span className="pc" /><span className="tx">Qadim · Hizb {j.qadim.hizbs.join(", ")}</span></button>
+                <button type="button" className={`puce q${qOn ? " on" : ""}`} aria-pressed={qOn} onClick={() => basculer(d, qCles)}><span className="pc" /><span className="tx">Qadim · {j.qadim.hizbs.map((h) => h.libelle.replace(" en entier", "")).join(", ")}</span></button>
               ) : null}
             </div>
           </div>
@@ -544,7 +548,7 @@ function VueMois({ data, auj, date, setDate, ouvrir }) {
 
 // ═══ Programme ════════════════════════════════════════════════════════════════
 const DEFAUT_APPR = { unite: "versets", n: 5, jours: [1, 1, 1, 1, 1, 1, 0], ordre: "croissant" };
-const DEFAUT_QADIM = { deJuz: 0, aJuz: 0, parJour: 2, jours: [1, 1, 1, 1, 1, 1, 1] };
+const DEFAUT_QADIM = { deJuz: 0, aJuz: 0, parJour: 2, jours: [1, 1, 1, 1, 1, 1, 1], plus: [] };
 const derniere = (l, date) => { let p = null; for (const x of l) if (x.date <= date) p = x; return p || l[l.length - 1] || null; };
 
 function brouillonDepuis(data, auj) {
@@ -558,7 +562,8 @@ function brouillonDepuis(data, auj) {
       sourate: pos?.sourate ?? pa?.sourate ?? 67, verset: pos?.verset ?? pa?.verset ?? 1, page: pos?.page ?? pa?.page ?? 562,
     },
     jadid: r.jadid?.jours ?? 7,
-    qadim: { ...DEFAUT_QADIM, ...(pq ? { deJuz: pq.deJuz, aJuz: pq.aJuz, parJour: pq.parJour, jours: pq.jours } : {}) },
+    jadidPlus: r.jadid?.plus || [],
+    qadim: { ...DEFAUT_QADIM, ...(pq ? { deJuz: pq.deJuz, aJuz: pq.aJuz, parJour: pq.parJour, jours: pq.jours, plus: pq.plus || [] } : {}) },
   };
 }
 
@@ -574,8 +579,11 @@ function Programme({ data, auj, maj, flash, versCalendrier }) {
   const motU = A.unite === "pages" ? (A.n > 1 ? "pages" : "page") : A.unite === "sourate" ? (A.n > 1 ? "sourates" : "sourate") : (A.n > 1 ? "versets" : "verset");
   const joursA = A.jours.filter(Boolean).length;
   const hizbs = hizbsDe(Q);
+  const portions = portionsQadim(Q).length;
   const joursQ = Q.jours.filter(Boolean).length;
-  const tour = hizbs.length ? Math.ceil(hizbs.length / Math.min(Q.parJour, hizbs.length)) : 0;
+  const parQ = Math.min(Q.parJour, portions || 1);
+  const motQ = Q.plus.length ? "portion" : "hizb";
+  const tour = portions ? Math.ceil(portions / parQ) : 0;
   const totalV = VERSETS[A.sourate - 1];
   const sens = A.ordre === "decroissant";
 
@@ -583,7 +591,7 @@ function Programme({ data, auj, maj, flash, versCalendrier }) {
     maj((d) => {
       const r = d.reglages;
       const pA = { date: auj, unite: A.unite, n: A.n, jours: A.jours, ordre: A.ordre, sourate: Number(A.sourate), verset: Number(A.verset), page: Number(A.page) };
-      const pQ = { date: auj, deJuz: Number(Q.deJuz), aJuz: Number(Q.aJuz), parJour: Q.parJour, jours: Q.jours };
+      const pQ = { date: auj, deJuz: Number(Q.deJuz), aJuz: Number(Q.aJuz), parJour: Q.parJour, jours: Q.jours, plus: Q.plus };
       const meme = (x, y, cles) => x && cles.every((k) => JSON.stringify(x[k]) === JSON.stringify(y[k]));
       // Une nouvelle période seulement si quelque chose change ; celle du jour est remplacée.
       const ajoute = (liste, p, cles, pos) => {
@@ -597,8 +605,8 @@ function Programme({ data, auj, maj, flash, versCalendrier }) {
         ...d,
         reglages: {
           appr: ajoute(r.appr, pA, ["unite", "n", "jours", "ordre"], pos),
-          qadim: ajoute(r.qadim, pQ, ["deJuz", "aJuz", "parJour", "jours"], null),
-          jadid: { jours: b.jadid },
+          qadim: ajoute(r.qadim, pQ, ["deJuz", "aJuz", "parJour", "jours", "plus"], null),
+          jadid: { jours: b.jadid, plus: b.jadidPlus },
         },
       };
     });
@@ -674,6 +682,7 @@ function Programme({ data, auj, maj, flash, versCalendrier }) {
           <p className="muted" style={{ color: "#3E5560" }}>Ce que vous avez appris ces derniers jours, à réciter chaque jour pour le fixer avant qu'il passe dans le Qadim.</p>
           <Pas libelle="Revoir ce que j'ai appris sur" valeur={pluriel(b.jadid, "jour")} moins={() => setB((x) => ({ ...x, jadid: Math.max(1, x.jadid - 1) }))} plus={() => setB((x) => ({ ...x, jadid: Math.min(30, x.jadid + 1) }))} />
           <p className="encart" style={{ background: "#EDF5FA", color: "#245A75" }}>Au-delà de {pluriel(b.jadid, "jour")}, un passage appris quitte le Jadid. Pensez à l'ajouter à votre Qadim quand il est bien ancré.</p>
+          <EnPlus liste={b.jadidPlus} onChange={(jadidPlus) => setB((x) => ({ ...x, jadidPlus }))} titre="En plus de ce que j'apprends" aide="Des sourates, des hizbs ou des pages que vous voulez aussi revoir chaque jour dans le Jadid." bouton="+ Ajouter au Jadid" c={{ fond: "#EDF5FA", bord: "#C9DDE8", encre: "#245A75", seg: "#E3EEF4" }} />
         </div>
       </section>
 
@@ -694,12 +703,13 @@ function Programme({ data, auj, maj, flash, versCalendrier }) {
                 </select>
               </label>
             </div>
-            <p className="aide">{hizbs.length ? `Soit ${pluriel(hizbs.length, "hizb")} (Hizb ${hizbs[0]} à ${hizbs[hizbs.length - 1]}).` : "Pas de Qadim pour l'instant."}</p>
+            <p className="aide">{hizbs.length ? `Soit ${pluriel(hizbs.length, "hizb")} (Hizb ${hizbs[0]} à ${hizbs[hizbs.length - 1]}).` : Q.plus.length ? "Pas de Juz entier : seulement les ajouts ci-dessous." : "Pas de Qadim pour l'instant."}</p>
           </div>
-          {hizbs.length ? (
+          <EnPlus liste={Q.plus} onChange={(plus) => setQ({ plus })} titre="En plus des Juz" aide="Des sourates, des hizbs ou des pages que vous connaissez en dehors de ces Juz. Ils entrent dans le tour de révision." bouton="+ Ajouter au Qadim" c={{ fond: "#EBF7F1", bord: "#B8DECA", encre: "#2D5243", seg: "#D6EDE3" }} />
+          {portions ? (
             <>
-              <Pas libelle="Révision par jour" valeur={pluriel(Math.min(Q.parJour, hizbs.length), "hizb")} aide={`Tour complet en ${pluriel(tour, "jour")} de révision`}
-                moins={() => setQ({ parJour: Math.max(1, Q.parJour - 1) })} plus={() => setQ({ parJour: Math.min(hizbs.length, 10, Q.parJour + 1) })} />
+              <Pas libelle="Révision par jour" valeur={pluriel(parQ, motQ)} aide={`${Q.plus.length ? "Une portion = un hizb ou un ajout. " : ""}Tour complet en ${pluriel(tour, "jour")} de révision`}
+                moins={() => setQ({ parJour: Math.max(1, Q.parJour - 1) })} plus={() => setQ({ parJour: Math.min(portions, 10, Q.parJour + 1) })} />
               <div>
                 <p className="lbl">Jours de révision</p>
                 <Puces7 valeurs={Q.jours} classe="v" onChange={(jours) => setQ({ jours })} />
@@ -713,13 +723,62 @@ function Programme({ data, auj, maj, flash, versCalendrier }) {
         <p style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".1em", textTransform: "uppercase", color: "#C8A96E" }}>Chaque jour, en résumé</p>
         <p style={{ marginTop: 8, fontSize: 15, lineHeight: 1.45 }}>
           {joursA ? `Nouveau : ${A.n} ${motU}, ${joursA} jours sur 7. ` : "Pas de nouveau. "}
-          Jadid : les {pluriel(b.jadid, "dernier jour", "derniers jours")}.{" "}
-          {hizbs.length ? `Qadim : ${pluriel(Math.min(Q.parJour, hizbs.length), "hizb")}, ${joursQ} jours sur 7, tour complet en ${pluriel(tour, "jour")} de révision.` : "Pas de Qadim."}
+          Jadid : les {pluriel(b.jadid, "dernier jour", "derniers jours")}{b.jadidPlus.length ? `, plus ${pluriel(b.jadidPlus.length, "révision")} en plus` : ""}.{" "}
+          {portions ? `Qadim : ${pluriel(parQ, motQ)}, ${joursQ} jours sur 7, tour complet en ${pluriel(tour, "jour")} de révision.` : "Pas de Qadim."}
         </p>
       </div>
 
       <button type="button" className="btn-princ" onClick={sauver}>Enregistrer et voir mon calendrier</button>
       <p className="muted" style={{ textAlign: "center" }}>Les jours déjà passés gardent leur programme.</p>
+    </div>
+  );
+}
+
+// ─── Jadid : révisions en plus ────────────────────────────────────────────────
+function EnPlus({ liste, onChange, titre, aide, bouton, c }) {
+  const [type, setType] = useState("sourate");
+  const [s, setS] = useState(67);
+  const [h, setH] = useState(59);
+  const [de, setDe] = useState(582);
+  const [a, setA] = useState(583);
+  const libelle = (x) => x.type === "hizb" ? `Hizb ${x.h}` : x.type === "pages" ? (x.de === x.a ? `Page ${x.de}` : `Pages ${x.de} à ${x.a}`) : nomSourate(x.s);
+  function ajouter() {
+    const x = type === "hizb" ? { type, h: Number(h) } : type === "pages" ? { type, de: Math.min(de, a), a: Math.max(de, a) } : { type, s: Number(s) };
+    if (liste.some((y) => JSON.stringify(y) === JSON.stringify(x))) return;
+    onChange([...liste, x]);
+  }
+  return (
+    <div>
+      <p className="lbl">{titre}</p>
+      <p className="aide" style={{ marginTop: -4, marginBottom: 10 }}>{aide}</p>
+      {liste.length ? (
+        <ul style={{ listStyle: "none", display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+          {liste.map((x, i) => (
+            <li key={i} style={{ display: "flex", alignItems: "center", gap: 2, paddingLeft: 12, borderRadius: 20, background: c.fond, border: `1.5px solid ${c.bord}`, fontSize: 13, fontWeight: 600, color: c.encre }}>
+              {libelle(x)}
+              <button type="button" aria-label={`Retirer ${libelle(x)}`} onClick={() => onChange(liste.filter((_, k) => k !== i))} style={{ width: 36, height: 36, border: "none", background: "none", color: c.encre, fontSize: 18 }}>×</button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 12, border: `1.5px dashed ${c.bord}` }}>
+        <div className="seg" style={{ background: c.seg }} role="group" aria-label="Type à ajouter">
+          {[["sourate", "Sourate"], ["hizb", "Hizb"], ["pages", "Pages"]].map(([v, l]) => (
+            <button key={v} type="button" className={type === v ? "on" : ""} aria-pressed={type === v} style={type === v ? null : { color: c.encre }} onClick={() => setType(v)}>{l}</button>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+          {type === "sourate" ? <label className="champ">Sourate<select value={s} onChange={(e) => setS(Number(e.target.value))}>{OPTIONS_SOURATES}</select></label> : null}
+          {type === "hizb" ? <label className="champ">Hizb<select value={h} onChange={(e) => setH(Number(e.target.value))}>{Array.from({ length: 60 }, (_, i) => <option key={i} value={i + 1}>Hizb {i + 1} (Juz {Math.ceil((i + 1) / 2)})</option>)}</select></label> : null}
+          {type === "pages" ? (
+            <>
+              <label className="champ">De la page<select value={de} onChange={(e) => setDe(Number(e.target.value))}>{PAGES.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
+              <label className="champ">À la page<select value={a} onChange={(e) => setA(Number(e.target.value))}>{PAGES.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
+            </>
+          ) : null}
+        </div>
+        <button type="button" className="btn-sec" style={{ borderColor: c.bord, color: c.encre }} onClick={ajouter}>{bouton}</button>
+      </div>
     </div>
   );
 }
@@ -875,7 +934,7 @@ function Historique({ data, auj }) {
         <p style={{ marginTop: 10, fontSize: 26, fontWeight: 700 }}>{pluriel(hz.length, "hizb")} <span style={{ fontSize: 15, fontWeight: 600, color: "#4F7A66" }}>dans le Qadim</span></p>
         <div className="barre" style={{ marginTop: 10, height: 10 }} role="img" aria-label={`${hz.length} hizbs sur 60`}><div style={{ width: `${(hz.length / 60) * 100}%`, background: "#3D7A5E" }} /></div>
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 12, color: "#4F7A66" }}>
-          <span>{hz.length ? `Juz ${Math.min(pq.deJuz, pq.aJuz)} à ${Math.max(pq.deJuz, pq.aJuz)}` : "Aucun Juz réglé"}</span><span>{Math.round((hz.length / 60) * 100)} % du Coran</span>
+          <span>{hz.length ? `Juz ${Math.min(pq.deJuz, pq.aJuz)} à ${Math.max(pq.deJuz, pq.aJuz)}` : "Aucun Juz réglé"}{pq?.plus?.length ? ` + ${pluriel(pq.plus.length, "ajout")}` : ""}</span><span>{Math.round((hz.length / 60) * 100)} % du Coran</span>
         </div>
         {prochain ? <p className="encart" style={{ marginTop: 12, background: "#FDF6EB", color: "#6B5426" }}>En cours : {libelleAppr(prochain)}.</p> : null}
       </section>
